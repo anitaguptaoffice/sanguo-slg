@@ -111,6 +111,34 @@ func TestPGReturnAtomicDue(t *testing.T) {
 	}
 }
 
+func TestPGRecalledMarchReturnsOnce(t *testing.T) {
+	for _, turn := range []time.Duration{15 * time.Second, 30 * time.Second, 45 * time.Second} {
+		t.Run(turn.String(), func(t *testing.T) {
+			pool, binding, profile, _ := returnAtomicFixture(t)
+			baseSQL(t, pool, `UPDATE march_order SET status=1,return_finish_at=NULL;
+				UPDATE field_army SET x=0,y=0`)
+			ctx := context.Background()
+			control, err := NewControlStore(ctx, binding, profile)
+			baseOK(t, err)
+			depart := time.Date(2026, 1, 2, 3, 3, 5, 123456000, time.UTC)
+			state, err := control.Recall(ctx, 1, 1, 1, depart.Add(turn))
+			baseOK(t, err)
+			if !state.ReturnAt.Equal(depart.Add(2 * turn)) {
+				t.Fatalf("home deadline %v", state.ReturnAt)
+			}
+			for _, want := range []ReturnDisposition{ReturnApplied, ReturnCreditedTerminal} {
+				owner, access, ctx, participant := returnAtomicParticipant(t, binding, profile)
+				got, err := participant.Complete(ctx, access, returnAtomicCandidate, returnAtomicOrigin)
+				baseOK(t, err)
+				if got.Disposition != want {
+					t.Fatalf("return disposition %v, want %v", got.Disposition, want)
+				}
+				baseOK(t, owner.Commit(ctx))
+			}
+		})
+	}
+}
+
 func TestPGReturnAtomicReadOnly(t *testing.T) {
 	for _, tc := range []struct {
 		name, sql string

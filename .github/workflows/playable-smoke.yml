@@ -98,7 +98,9 @@ jobs:
             if curl -fsS http://127.0.0.1:4173/; then break; fi
             sleep 1
           done
-          cd client && node e2e/playable-smoke.mjs
+          cd client
+          node e2e/playable-smoke.mjs
+          node e2e/first-battle.mjs
       - name: Archive playable smoke evidence
         if: always()
         uses: actions/upload-artifact@v4

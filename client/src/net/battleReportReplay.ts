@@ -35,42 +35,45 @@ export function reduceBattleReplayState(
 ): BattleReplayState {
   const max = Math.max(0, roundCount - 1);
   const clampIdx = (i: number) => Math.min(max, Math.max(0, i));
+  if (roundCount <= 0) return BATTLE_REPLAY_INITIAL;
   switch (event.type) {
     case "play":
-      return { ...state, playing: true, atSettlement: false };
+    case "toggle-play":
+      return {
+        ...state,
+        roundIndex: state.atSettlement ? 0 : state.roundIndex,
+        playing: event.type === "play" || !state.playing,
+        atSettlement: false,
+      };
     case "pause":
       return { ...state, playing: false };
-    case "toggle-play":
-      return { ...state, playing: !state.playing, atSettlement: false };
     case "set-speed":
       return { ...state, speed: event.speed };
     case "prev-round":
       return {
         ...state,
-        roundIndex: clampIdx(state.roundIndex - 1),
+        roundIndex: state.atSettlement ? max : clampIdx(state.roundIndex - 1),
         atSettlement: false,
         playing: false,
       };
-    case "next-round": {
-      const next = clampIdx(state.roundIndex + 1);
+    case "next-round":
       return {
         ...state,
-        roundIndex: next,
-        atSettlement: next >= max,
-        playing: state.playing && next < max,
+        roundIndex: clampIdx(state.roundIndex + 1),
+        atSettlement: state.roundIndex >= max,
+        playing: state.playing && state.roundIndex < max,
       };
-    }
     case "jump-settlement":
       return { ...state, roundIndex: max, playing: false, atSettlement: true };
     case "select-round":
       return {
         ...state,
         roundIndex: clampIdx(event.index),
-        atSettlement: clampIdx(event.index) >= max,
+        atSettlement: false,
         playing: false,
       };
     case "tick":
-      if (!state.playing || state.atSettlement || roundCount <= 0) return state;
+      if (!state.playing || state.atSettlement) return state;
       if (state.roundIndex >= max) {
         return { ...state, playing: false, atSettlement: true };
       }

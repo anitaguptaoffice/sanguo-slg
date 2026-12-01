@@ -19,6 +19,11 @@ export type BattleReportReplayMount = {
 
 const SPEEDS: BattleReplaySpeed[] = [1, 2, 4];
 
+function roundTroops(round: BattleRoundView | undefined, side: "attacker" | "defender") {
+  const units = round?.[`${side}_units`];
+  return units && Object.keys(units).length ? units : round?.[`${side}_troops`];
+}
+
 export function mountBattleReportReplayStage(
   parent: HTMLElement,
   rounds: BattleRoundView[],
@@ -44,8 +49,6 @@ export function mountBattleReportReplayStage(
   let state: BattleReplayState = { ...BATTLE_REPLAY_INITIAL };
   let currentRounds = rounds;
   let tickTimer: ReturnType<typeof setInterval> | null = null;
-  const baselineAtt = sumUnitMap(rounds[0]?.attacker_units ?? rounds[0]?.attacker_troops);
-  const baselineDef = sumUnitMap(rounds[0]?.defender_units ?? rounds[0]?.defender_troops);
 
   const captionEl = root.querySelector<HTMLElement>("[data-role='replay-caption']")!;
   const barsEl = root.querySelector<HTMLElement>("[data-role='replay-bars']")!;
@@ -77,12 +80,12 @@ export function mountBattleReportReplayStage(
       ? "战斗已结束"
       : formatReplayRoundCaption(round);
     const attPct = troopBarPercent(
-      round?.attacker_units ?? round?.attacker_troops,
-      Math.max(1, baselineAtt),
+      roundTroops(round, "attacker"),
+      sumUnitMap(roundTroops(currentRounds[0], "attacker")),
     );
     const defPct = troopBarPercent(
-      round?.defender_units ?? round?.defender_troops,
-      Math.max(1, baselineDef),
+      roundTroops(round, "defender"),
+      sumUnitMap(roundTroops(currentRounds[0], "defender")),
     );
     barsEl.innerHTML = `
       <div class="battle-replay-bar battle-replay-bar--att" style="width:${attPct}%">攻方兵力 ${attPct}%</div>

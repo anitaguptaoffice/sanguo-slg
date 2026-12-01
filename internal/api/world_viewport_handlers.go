@@ -5,6 +5,7 @@ import (
 	"math"
 	"strconv"
 
+	militaryv1 "github.com/anitaguptaoffice/sanguo-slg/internal/api/pb/sanguo/military/v1"
 	worldv1 "github.com/anitaguptaoffice/sanguo-slg/internal/api/pb/sanguo/world/v1"
 	commonv1 "github.com/anitaguptaoffice/sanguo-slg/internal/platform/gateway/pb/sanguo/common/v1"
 	"github.com/anitaguptaoffice/sanguo-slg/internal/world"
@@ -47,11 +48,21 @@ func (s *Server) handleGetWorldViewport(ctx context.Context, pkt *commonv1.Clien
 		out.Tiles = append(out.Tiles, worldTileSummary(tile))
 	}
 	for _, line := range marches {
-		out.Marches = append(out.Marches, &worldv1.WorldMarchLine{
+		phase := militaryv1.MarchPhase_MARCH_PHASE_MARCHING
+		if line.Status == 3 {
+			phase = militaryv1.MarchPhase_MARCH_PHASE_RETURNING
+		}
+		wire := &worldv1.WorldMarchLine{
 			MarchId: line.MarchID, FromX: int32(line.FromX), FromY: int32(line.FromY),
-			ToX: int32(line.ToX), ToY: int32(line.ToY), Phase: int32(line.Phase),
+			ToX: int32(line.ToX), ToY: int32(line.ToY), Phase: int32(phase),
+			DepartAtMs: line.DepartAt.UnixMilli(), ReturnStartProgress: line.ReturnStartProgress,
 			ArriveAtMs: line.ArriveAt.UnixMilli(), OwnerPlayerId: line.OwnerID,
-		})
+		}
+		if line.ReturnStartAt != nil && line.ReturnFinishAt != nil {
+			wire.ReturnStartAtMs = line.ReturnStartAt.UnixMilli()
+			wire.ReturnFinishAtMs = line.ReturnFinishAt.UnixMilli()
+		}
+		out.Marches = append(out.Marches, wire)
 	}
 	data, err := marshal(out)
 	if err != nil {

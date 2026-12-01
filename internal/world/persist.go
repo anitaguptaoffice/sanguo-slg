@@ -194,15 +194,42 @@ func (p *PGStore) Viewport(ctx context.Context, sid int32, minX, minY, maxX, max
 	return out, rows.Err()
 }
 
-// MarchLines returns in-progress marches whose destination lies in the rectangle.
+// MarchLines returns active routes intersecting any tile in the viewport.
 func (p *PGStore) MarchLines(ctx context.Context, sid int32, minX, minY, maxX, maxY int) ([]MarchLine, error) {
+	if minX > maxX || minY > maxY {
+		return nil, nil
+	}
 	rows, err := p.Pool.Query(ctx, `
-		SELECT o.march_id, o.from_x, o.from_y, o.to_x, o.to_y, o.status, o.arrive_at, a.owner_player_id
-		FROM march_order o
-		JOIN field_army a ON a.server_id = o.server_id AND a.army_id = o.army_id
-		WHERE o.server_id = $1 AND o.status = 1
-		  AND o.to_x BETWEEN $2 AND $3 AND o.to_y BETWEEN $4 AND $5
-		ORDER BY o.march_id`, sid, minX, maxX, minY, maxY)
+		WITH active AS (
+			SELECT o.*, a.owner_player_id,
+			       CASE WHEN o.status = 3 THEN COALESCE(
+			           (o.path -> -1 ->> 'recall_at')::timestamptz,
+			           -- Older recalls did not record a waypoint. The army stays
+			           -- at its origin until normal arrival; recall returned in
+			           -- the elapsed outbound time, making its midpoint our fallback.
+			           CASE WHEN (a.x, a.y) = (o.from_x, o.from_y)
+			                THEN LEAST(o.arrive_at, o.depart_at + (o.return_finish_at - o.depart_at) / 2)
+			                ELSE o.arrive_at END
+			       ) END AS return_start_at
+			FROM march_order o
+			JOIN field_army a USING (server_id, army_id)
+			WHERE o.server_id = $1 AND (o.status = 1 OR (o.status = 3 AND o.return_finish_at IS NOT NULL))
+		), routes AS (
+			SELECT active.*,
+			       CASE WHEN status = 3 THEN LEAST(1, GREATEST(0,
+			           EXTRACT(EPOCH FROM return_start_at - depart_at) /
+			           NULLIF(EXTRACT(EPOCH FROM arrive_at - depart_at), 0)
+			       ))::float8 END AS return_progress
+			FROM active
+		)
+		SELECT march_id, from_x, from_y, to_x, to_y, status, depart_at, arrive_at,
+		       return_start_at, return_finish_at, return_progress, owner_player_id
+		FROM routes
+		WHERE lseg(point(from_x, from_y),
+		           point(from_x + (to_x - from_x) * COALESCE(return_progress, 1),
+		                 from_y + (to_y - from_y) * COALESCE(return_progress, 1)))
+		      ?# box(point($2::float8 - 0.5, $3::float8 - 0.5), point($4::float8 + 0.5, $5::float8 + 0.5))
+		ORDER BY march_id`, sid, minX, minY, maxX, maxY)
 	if err != nil {
 		return nil, err
 	}
@@ -211,7 +238,8 @@ func (p *PGStore) MarchLines(ctx context.Context, sid int32, minX, minY, maxX, m
 	for rows.Next() {
 		var line MarchLine
 		if err := rows.Scan(&line.MarchID, &line.FromX, &line.FromY, &line.ToX, &line.ToY,
-			&line.Phase, &line.ArriveAt, &line.OwnerID); err != nil {
+			&line.Status, &line.DepartAt, &line.ArriveAt, &line.ReturnStartAt, &line.ReturnFinishAt,
+			&line.ReturnStartProgress, &line.OwnerID); err != nil {
 			return nil, err
 		}
 		out = append(out, line)

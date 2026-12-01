@@ -37,6 +37,7 @@ type returnLockedSnapshot struct {
 	fromX, fromY, toX, toY, x, y int32
 	depart, arrive               time.Time
 	returnAt                     *time.Time
+	recallAt                     *time.Time
 	heroes                       []int64
 	units, counts                []int32
 }
@@ -84,7 +85,7 @@ func (p *ReturnParticipant) returnLocked(ctx context.Context, a *recruittx.Acces
 	read := func(query string, args []any, dest ...any) error {
 		return returnSourceFailure(s, access.Scan(ctx, s.binding, query, args, dest...))
 	}
-	if err = read(`SELECT army_id,origin_city_id,status,from_x,from_y,to_x,to_y,purpose,depart_at,arrive_at,return_finish_at FROM `+s.table("march_order")+` WHERE server_id OPERATOR(pg_catalog.=) $1 AND march_id OPERATOR(pg_catalog.=) $2 FOR UPDATE`, []any{c.ServerID, c.MarchID}, &out.armyID, &out.cityID, &out.status, &out.fromX, &out.fromY, &out.toX, &out.toY, &out.purpose, &out.depart, &out.arrive, &out.returnAt); err != nil {
+	if err = read(`SELECT `+returnOrderColumns+` FROM `+s.table("march_order")+` WHERE server_id OPERATOR(pg_catalog.=) $1 AND march_id OPERATOR(pg_catalog.=) $2 FOR UPDATE`, []any{c.ServerID, c.MarchID}, &out.armyID, &out.cityID, &out.status, &out.fromX, &out.fromY, &out.toX, &out.toY, &out.purpose, &out.depart, &out.arrive, &out.returnAt, &out.recallAt); err != nil {
 		return out, err
 	}
 	if out.armyID != c.ArmyID {
@@ -111,6 +112,9 @@ func (p *ReturnParticipant) returnLocked(ctx context.Context, a *recruittx.Acces
 	return out, nil
 }
 
+const returnOrderColumns = `army_id,origin_city_id,status,from_x,from_y,to_x,to_y,purpose,depart_at,arrive_at,return_finish_at,
+    (path OPERATOR(pg_catalog.->) -1 OPERATOR(pg_catalog.->>) 'recall_at')::pg_catalog.timestamptz`
+
 func classifyReturnGraph(c ReturnCandidate, origin ReturnOrigin, s returnLockedSnapshot) returnPhase {
 	if s.armyID != c.ArmyID || s.owner != c.PlayerID || s.cityID == nil || *s.cityID != c.CityID ||
 		s.fromX != origin.X || s.fromY != origin.Y || s.toX < 0 || s.toX >= 500 || s.toY < 0 || s.toY >= 500 ||
@@ -136,25 +140,21 @@ func classifyReturnGraph(c ReturnCandidate, origin ReturnOrigin, s returnLockedS
 	if s.status == 4 && s.armyStatus == 1 && atDestination && len(s.units) == 0 && s.returnAt == nil {
 		return returnAnnihilated
 	}
-	if len(s.units) == 0 || s.returnAt == nil || !validMarchTime(*s.returnAt) {
+	if len(s.units) == 0 || s.returnAt == nil || !validMarchTime(*s.returnAt) || !s.returnAt.After(s.depart) {
 		return 0
 	}
-	// A mid-flight recall turns back before the original arrival and never reaches
-	// the destination; every other return graph keeps the normal ordering.
+	atOrigin := s.x == origin.X && s.y == origin.Y
+	// A recalled army's durable position stays at its origin. Depending on
+	// where it turned, its home deadline can fall on either side of arrival.
+	if s.recallAt != nil && (s.recallAt.Before(s.depart) || !s.recallAt.Before(*s.returnAt)) {
+		return 0
+	}
 	if s.status == 3 && s.armyStatus == 2 {
-		if atDestination && s.returnAt.After(s.arrive) {
-			return returnReturning
-		}
-		// A mid-flight recall turns back before the original arrival and never
-		// reaches the destination.
-		if !atDestination && s.returnAt.Before(s.arrive) {
+		if (atDestination && s.returnAt.After(s.arrive)) || (atOrigin && !atDestination) {
 			return returnReturning
 		}
 	}
-	if !s.returnAt.After(s.arrive) {
-		return 0
-	}
-	if s.status == 4 && s.armyStatus == 1 && s.x == origin.X && s.y == origin.Y {
+	if s.status == 4 && s.armyStatus == 1 && atOrigin && (s.recallAt != nil || !s.returnAt.Equal(s.arrive)) {
 		return returnCredited
 	}
 	return 0

@@ -185,7 +185,7 @@ func (p *ReturnParticipant) returnVerify(ctx context.Context, a *recruittx.Acces
 		}
 	}
 	var actual returnLockedSnapshot
-	if err := read(`SELECT army_id,origin_city_id,status,from_x,from_y,to_x,to_y,purpose,depart_at,arrive_at,return_finish_at FROM `+s.table("march_order")+` WHERE server_id OPERATOR(pg_catalog.=) $1 AND march_id OPERATOR(pg_catalog.=) $2`, []any{c.ServerID, c.MarchID}, &actual.armyID, &actual.cityID, &actual.status, &actual.fromX, &actual.fromY, &actual.toX, &actual.toY, &actual.purpose, &actual.depart, &actual.arrive, &actual.returnAt); err != nil {
+	if err := read(`SELECT `+returnOrderColumns+` FROM `+s.table("march_order")+` WHERE server_id OPERATOR(pg_catalog.=) $1 AND march_id OPERATOR(pg_catalog.=) $2`, []any{c.ServerID, c.MarchID}, &actual.armyID, &actual.cityID, &actual.status, &actual.fromX, &actual.fromY, &actual.toX, &actual.toY, &actual.purpose, &actual.depart, &actual.arrive, &actual.returnAt, &actual.recallAt); err != nil {
 		return err
 	}
 	if err := read(`SELECT owner_player_id,status,x,y,hero_ids FROM `+s.table("field_army")+` WHERE server_id OPERATOR(pg_catalog.=) $1 AND army_id OPERATOR(pg_catalog.=) $2`, []any{c.ServerID, c.ArmyID}, &actual.owner, &actual.armyStatus, &actual.x, &actual.y, &actual.heroes); err != nil {

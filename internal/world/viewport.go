@@ -16,14 +16,18 @@ type TileView struct {
 
 // MarchLine is one visible in-progress march segment.
 type MarchLine struct {
-	MarchID  int64
-	FromX    int
-	FromY    int
-	ToX      int
-	ToY      int
-	Phase    int16
-	ArriveAt time.Time
-	OwnerID  int64
+	MarchID             int64
+	FromX               int
+	FromY               int
+	ToX                 int
+	ToY                 int
+	Status              int16 // march_order.status: 1 outbound, 3 returning
+	DepartAt            time.Time
+	ArriveAt            time.Time
+	ReturnStartAt       *time.Time
+	ReturnFinishAt      *time.Time
+	ReturnStartProgress *float64
+	OwnerID             int64
 }
 
 // ViewStore is implemented by PGStore; it keeps the viewport queries out of

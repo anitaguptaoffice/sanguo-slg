@@ -8,9 +8,10 @@ import (
 	"github.com/anitaguptaoffice/sanguo-slg/internal/platform/db/pgfixture"
 	"github.com/anitaguptaoffice/sanguo-slg/internal/platform/freshsource"
 	"github.com/anitaguptaoffice/sanguo-slg/internal/platform/recruittx"
+	"github.com/anitaguptaoffice/sanguo-slg/internal/world"
 )
 
-func controlPG(t *testing.T) (*ControlStore, context.Context) {
+func controlPG(t *testing.T) (*ControlStore, *world.PGStore, context.Context) {
 	t.Helper()
 	pool := pgfixture.OpenFullSpecDB(t)
 	ctx := context.Background()
@@ -41,15 +42,15 @@ func controlPG(t *testing.T) (*ControlStore, context.Context) {
 		INSERT INTO field_army(server_id, army_id, owner_player_id, x, y, status) VALUES (1, 5, 7, 10, 10, 2);
 		INSERT INTO army_troop(server_id, army_id, unit_cfg_id, count) VALUES (1, 5, 1, 100);
 		INSERT INTO march_order(server_id, march_id, army_id, from_x, from_y, to_x, to_y, purpose, depart_at, arrive_at, status, origin_city_id)
-		VALUES (1, 9, 5, 10, 10, 20, 10, 1, now() - interval '20 seconds', now() + interval '40 seconds', 1, 3)`); err != nil {
+		VALUES (1, 9, 5, 10, 10, 20, 10, 1, '2026-11-10 00:00:00Z', '2026-11-10 00:01:00Z', 1, 3)`); err != nil {
 		t.Fatal(err)
 	}
-	return store, ctx
+	return store, world.NewPGStore(pool), ctx
 }
 
 func TestPGControlRecallAndSpeedup(t *testing.T) {
-	store, ctx := controlPG(t)
-	now := time.Now()
+	store, view, ctx := controlPG(t)
+	now := time.Date(2026, 11, 10, 0, 0, 20, 0, time.UTC)
 
 	state, err := store.Recall(ctx, 1, 7, 9, now)
 	if err != nil {
@@ -75,6 +76,19 @@ func TestPGControlRecallAndSpeedup(t *testing.T) {
 	}
 	if speedy.ReducedSec <= 0 {
 		t.Fatalf("reduced %d", speedy.ReducedSec)
+	}
+	lines, err := view.MarchLines(ctx, 1, 13, 10, 13, 10)
+	if err != nil || len(lines) != 1 {
+		t.Fatalf("visible recall after speedup: %+v, %v", lines, err)
+	}
+	line := lines[0]
+	if line.ReturnStartAt == nil || !line.ReturnStartAt.Equal(now) ||
+		line.ReturnStartProgress == nil || *line.ReturnStartProgress != 1.0/3 ||
+		line.ReturnFinishAt == nil || !line.ReturnFinishAt.Equal(speedy.ReturnAt) {
+		t.Fatalf("recall waypoint or shortened deadline lost: %+v", line)
+	}
+	if lines, err := view.MarchLines(ctx, 1, 20, 10, 20, 10); err != nil || len(lines) != 0 {
+		t.Fatalf("recalled route reaches unvisited destination: %+v, %v", lines, err)
 	}
 	var quantity int32
 	if err := store.binding2Query(ctx, &quantity); err != nil {

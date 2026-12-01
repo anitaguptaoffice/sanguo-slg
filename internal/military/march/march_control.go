@@ -153,20 +153,15 @@ func (c *ControlStore) Recall(ctx context.Context, serverID, playerID, marchID i
 	default:
 		return ControlState{}, ErrMarchControl
 	}
-	if _, err = access.Exec(txCtx, c.binding, `
-		UPDATE `+c.table("march_order")+`
-		SET status = 3, return_finish_at = $3
-		WHERE server_id = $1 AND march_id = $2`,
-		serverID, marchID, state.ReturnAt); err != nil {
-		return ControlState{}, err
-	}
 	state.ReturnAt = state.ReturnAt.Truncate(time.Microsecond)
 	state.Status = ControlReturning
+	// The waypoint preserves the turn even when a later speedup changes the return deadline.
 	if _, err = access.Exec(txCtx, c.binding, `
 		UPDATE `+c.table("march_order")+`
-		SET return_finish_at = $3
+		SET status = 3, return_finish_at = $3,
+		    path = path || jsonb_build_array(jsonb_build_object('recall_at', $4::timestamptz))
 		WHERE server_id = $1 AND march_id = $2`,
-		serverID, marchID, state.ReturnAt); err != nil {
+		serverID, marchID, state.ReturnAt, now); err != nil {
 		return ControlState{}, err
 	}
 	if err = owner.Commit(txCtx); err != nil {
