@@ -414,7 +414,8 @@ describe("HeroMailPanels", () => {
     expect(detail?.querySelector(".hero-detail-name")?.textContent).toContain("玄德");
     expect(detail?.querySelector(".hero-detail-level")?.textContent).toContain("Lv2");
     expect(detail?.querySelector(".hero-attr-table")).toBeTruthy();
-    expect(detail?.textContent).toContain("UseConsumable");
+    expect(detail?.textContent).toContain("可在背包中使用将领养成道具");
+    expect(detail?.textContent).not.toContain("content.v1");
   });
 
   it("mounts placeholder avatar/bust frames for template 1001 when art assets load", async () => {

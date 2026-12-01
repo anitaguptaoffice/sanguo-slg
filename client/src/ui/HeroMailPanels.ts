@@ -2959,6 +2959,8 @@ export class HeroMailPanels {
     const owner = opts?.current ?? this.beginHeroDetailRead();
     if (!owner()) return;
     const current = () => owner() && this.selectedHeroId === heroId && !this.heroDetailCollapsed;
+    const listHadFocus = this.heroPanel.querySelector('[data-role="hero-list"]')
+      ?.contains(this.heroPanel.ownerDocument.activeElement);
     const sid = this.serverId();
     this.selectedHeroId = heroId;
     this.heroDetailCollapsed = false;
@@ -2982,7 +2984,7 @@ export class HeroMailPanels {
     this.heroDetailLoading = true;
     this.heroDetailError = null;
     this.renderHeroList();
-    this.onStatus(`将领详情 #${heroId}…`);
+    this.onStatus("正在读取将领详情…");
     try {
       const res = await this.gateway.getHeroDetail(sid, heroId);
       if (!current()) return;
@@ -3010,6 +3012,13 @@ export class HeroMailPanels {
       if (!current()) return;
       this.heroDetailLoading = false;
       this.renderHeroList();
+      if (this.heroDetail && opts?.fromHeroList && !opts.skipListSelectionWrite && !opts.current) {
+        const heading = this.heroPanel.querySelector<HTMLElement>(".hero-detail-head");
+        if (listHadFocus && this.heroPanel.ownerDocument.activeElement === this.heroPanel.ownerDocument.body) {
+          heading?.focus({ preventScroll: true });
+        }
+        heading?.closest(".hero-detail")?.scrollIntoView?.({ block: "start" });
+      }
     }
   }
 

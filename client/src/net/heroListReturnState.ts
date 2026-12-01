@@ -122,7 +122,7 @@ export function consumeHeroListReturnState(
 export function formatHeroDetailFromListHint(
   ctx: Pick<HeroListReturnPayload, "filter" | "sort"> | null | undefined,
 ): string {
-  if (!ctx) return "";
+  if (!ctx || (ctx.filter === "all" && ctx.sort === "level_desc")) return "";
   return `来自列表：${heroListFilterLabel(ctx.filter)} · ${heroListSortLabel(ctx.sort)}`;
 }
 

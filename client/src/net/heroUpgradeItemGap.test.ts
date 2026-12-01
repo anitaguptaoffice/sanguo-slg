@@ -39,10 +39,10 @@ describe("formatHeroUpgradeItemGap (CLIENT-165)", () => {
 
   it("formatHeroUpgradeItemGap compares need vs bag", () => {
     expect(formatHeroUpgradeItemGap({ itemCfgId: 2017, quantity: 2 }, [{ item_cfg_id: 2017, quantity: 1 }])).toBe(
-      "#2017 将魂碎晶 需2/持1 缺口1",
+      "将魂碎晶 需2/持1 缺口1",
     );
     expect(formatHeroUpgradeItemGap({ itemCfgId: 2017, quantity: 1 }, [{ item_cfg_id: 2017, quantity: 3 }])).toBe(
-      "#2017 将魂碎晶 需1/持3",
+      "将魂碎晶 需1/持3",
     );
   });
 

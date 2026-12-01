@@ -60,6 +60,14 @@ func TestPlanRecruitMaxCostsDoNotOverflow(t *testing.T) {
 
 func TestPlanRecruitRandomPoolAndDuplicateRules(t *testing.T) {
 	s := NewService()
+	monarch := s.Catalog[MonarchTemplateCfgID]
+	monarch.RecruitItem = ItemCost{ItemCfgID: RecruitScrollID, Quantity: 1}
+	s.Catalog[MonarchTemplateCfgID] = monarch
+	for _, req := range []RecruitRequest{{TemplateCfgID: MonarchTemplateCfgID}, {Pool: "monarch"}} {
+		if plan, err := s.PlanRecruit(planState(), req); err == nil || plan.Hero != nil {
+			t.Fatalf("reserved monarch was recruitable: %+v", plan)
+		}
+	}
 	v := s.Catalog[1001]
 	s.Catalog = map[int32]Template{1001: v, 1002: s.Catalog[1002]}
 	// Same-template exclusion leaves exactly one candidate without any capacity gate.

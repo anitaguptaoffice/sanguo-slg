@@ -66,7 +66,7 @@ export function formatHeroDetailConsumableStackLine(
     const totalNeed = levelQty + loyaltyQty;
     if (owned <= 0 && totalNeed <= 0) continue;
 
-    const name = itemLabel(itemCfgId);
+    const name = itemLabel(itemCfgId, "养成道具");
     const needBits: string[] = [];
     if (levelQty > 0) needBits.push(`升级需${levelQty}`);
     if (loyaltyQty > 0) needBits.push(`忠诚需${loyaltyQty}`);
@@ -76,7 +76,7 @@ export function formatHeroDetailConsumableStackLine(
         ? evaluateHeroUpgradeItemGap({ itemCfgId, quantity: totalNeed }, bag)
         : null;
 
-    let segment = `#${itemCfgId} ${name} 堆叠×${owned}`;
+    let segment = `${name} 持有×${owned}`;
     if (needBits.length) segment += ` · ${needBits.join("/")}`;
     if (gap && !gap.sufficient) segment += ` · 缺口${gap.shortfall}`;
     else if (totalNeed > 0 && gap?.sufficient) segment += " · 充足";

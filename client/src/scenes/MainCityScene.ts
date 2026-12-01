@@ -68,6 +68,7 @@ import { appendManhattanToStatus } from "@/ui/marchWorldListLink";
 import { QueuePanels } from "@/ui/QueuePanels";
 import { resolveDailyQueueAnchorTarget } from "@/net/dailyQueueAnchor";
 import type { DailyQuestNavAction } from "@/net/dailyQuestObjective";
+import { itemLabel } from "@/net/contentFormat";
 import { DAILY_RECRUIT_QUEST_CFG_ID } from "@/net/dailyQuestState";
 import { recruitEntryFromResponse } from "@/net/queueState";
 import {
@@ -1301,7 +1302,7 @@ export class MainCityScene implements Scene {
         this.queuePanels.flashDailyQueueAnchorHighlight(queueAnchorTarget);
         this.openMilitaryPanel();
         this.syncMilitaryPanel();
-        this.status = "已打开「队列」与「军事」募兵（练兵日常 QUEST-003）";
+        this.status = "已打开募兵界面，训练进度可在「队列」查看。";
         break;
       case "build_level":
         this.queuePanels.open();
@@ -1310,14 +1311,14 @@ export class MainCityScene implements Scene {
         break;
       case "use_item":
         this.content.openBagHighlightItem(action.itemCfgId);
-        this.status = `背包已高亮 item_cfg_id=${action.itemCfgId}，请「使用道具」`;
+        this.status = `已在背包中定位「${itemLabel(action.itemCfgId)}」。`;
         break;
       case "recruit_hero":
         this.heroMail.toggleHero();
         this.status = "已打开「将领」招募（访贤日常）";
         break;
       case "collect_resource":
-        this.status = "资源采集日常由服务端自动累计，可点「刷新状态」查看 HUD";
+        this.status = "采集资源后，可在「日常」查看进度。";
         break;
       default:
         break;

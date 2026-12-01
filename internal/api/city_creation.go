@@ -139,7 +139,16 @@ func initializeMonarch(ctx context.Context, tx pgx.Tx, serverID int32, playerID 
 	if !ready {
 		return nil
 	}
-	_, err := tx.Exec(ctx, `INSERT INTO player_hero
+	claimed, err := tx.Exec(ctx, `UPDATE player_hero SET is_monarch=true
+		WHERE server_id=$1 AND NOT is_monarch AND hero_id=(
+			SELECT hero_id FROM player_hero WHERE server_id=$1 AND player_id=$2 AND template_cfg_id=9900
+			ORDER BY hero_id LIMIT 1
+		) AND NOT EXISTS (SELECT 1 FROM player_hero WHERE server_id=$1 AND player_id=$2 AND is_monarch)`,
+		serverID, playerID)
+	if err != nil || claimed.RowsAffected() > 0 {
+		return err
+	}
+	_, err = tx.Exec(ctx, `INSERT INTO player_hero
 		(server_id,hero_id,player_id,template_cfg_id,display_name,level,exp,loyalty,
 		 force,intel,politics,command,status,created_at,is_monarch)
 		SELECT $1,nextval('player_hero_id_seq'),$2,9900,COALESCE(p.display_name,'君主')||'·君主',1,0,100,
@@ -148,7 +157,7 @@ func initializeMonarch(ctx context.Context, tx pgx.Tx, serverID int32, playerID 
 		 1,now(),true
 		FROM player p LEFT JOIN cfg_hero_template t ON t.template_cfg_id=9900
 		WHERE p.server_id=$1 AND p.player_id=$2
-		AND NOT EXISTS (SELECT 1 FROM player_hero h WHERE h.server_id=$1 AND h.player_id=$2 AND h.is_monarch)
+		AND NOT EXISTS (SELECT 1 FROM player_hero h WHERE h.server_id=$1 AND h.player_id=$2 AND (h.is_monarch OR h.template_cfg_id=9900))
 		ON CONFLICT (server_id, player_id) WHERE is_monarch DO NOTHING`,
 		serverID, playerID)
 	return err

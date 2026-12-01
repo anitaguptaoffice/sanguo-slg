@@ -132,9 +132,10 @@ async function inspectFirstCityPanels() {
 
   await toolbar("toggle-hero");
   const roster = page.locator('[data-center-panel="hero"]');
-  const monarch = roster.locator("li[data-hero-id]").first();
+  const monarch = roster.locator('li[data-hero-id][data-template-cfg-id="9900"]');
   const avatar = monarch.locator('[data-role="hero-list-avatar"]');
   await avatar.waitFor();
+  assert.equal(await monarch.count(), 1);
   await avatar.evaluate(img => img.decode());
   assert.match(await avatar.getAttribute("src"), /\/avatar\/9900\.png$/);
   await monarch.click();

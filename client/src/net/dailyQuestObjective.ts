@@ -1,5 +1,5 @@
 import type { QuestRow } from "@/net/contentFormat";
-import { formatQuestLine, questStateLabel } from "@/net/contentFormat";
+import { itemLabel, questDisplay, questStateLabel } from "@/net/contentFormat";
 
 /** DATA-002 `march_ration` → item_cfg_id（catalog.json）。 */
 export const MARCH_RATION_ITEM_CFG_ID = 2020;
@@ -34,16 +34,20 @@ const QUEST_CODE_TO_KIND: Record<string, DailyObjectiveKind> = {
 };
 
 /** cfg_quest.quest_cfg_id 回退（与 DATA-002 generated 一致）。 */
-const QUEST_CFG_TO_KIND: Record<number, DailyObjectiveKind> = {
-  1012: "collect_resource",
-  1013: "collect_resource",
-  1030: "collect_resource",
-  1031: "collect_resource",
-  1015: "recruit_hero",
-  1014: "train_troops",
-  1032: "build_level",
-  1033: "use_item",
+const DAILY_CODE_BY_CFG_ID: Record<number, string> = {
+  1012: "daily_food_1",
+  1013: "daily_wood_1",
+  1030: "daily_iron_1",
+  1031: "daily_silver_1",
+  1015: "daily_recruit_1",
+  1014: "daily_train_1",
+  1032: "daily_build_1",
+  1033: "daily_march_1",
 };
+
+export function dailyQuestDisplay(q: QuestRow) {
+  return questDisplay({ ...q, quest_code: q.quest_code || DAILY_CODE_BY_CFG_ID[q.quest_cfg_id ?? 0] });
+}
 
 export type DailyQuestNavAction =
   | { kind: "train_troops" }
@@ -58,10 +62,7 @@ export function dailyObjectiveKindForQuest(q: {
 }): DailyObjectiveKind {
   const code = q.quest_code?.trim();
   if (code && QUEST_CODE_TO_KIND[code]) return QUEST_CODE_TO_KIND[code];
-  const id = q.quest_cfg_id ?? 0;
-  if (id && QUEST_CFG_TO_KIND[id]) return QUEST_CFG_TO_KIND[id];
-  if (code?.startsWith("daily_")) return "unknown";
-  return "unknown";
+  return QUEST_CODE_TO_KIND[DAILY_CODE_BY_CFG_ID[q.quest_cfg_id ?? 0]] ?? "unknown";
 }
 
 export function dailyObjectiveLabel(kind: DailyObjectiveKind): string {
@@ -85,7 +86,8 @@ export function dailyObjectiveLabelForQuest(q: {
 
 export function formatDailyQuestLineWithObjective(q: QuestRow): string {
   const tag = dailyObjectiveLabelForQuest(q);
-  return `[${tag}] ${formatQuestLine(q)}`;
+  const { title, progress } = dailyQuestDisplay(q);
+  return `[${tag}] ${title} · ${questStateLabel(q.state)} · 进度 ${progress}`;
 }
 
 /** 可接或进行中：仍需玩家完成目标（非可领/已完成）。 */
@@ -117,15 +119,15 @@ export function resolveDailyQuestNavAction(q: QuestRow): DailyQuestNavAction | n
 export function formatDailyQuestNextStepHint(action: DailyQuestNavAction): string {
   switch (action.kind) {
     case "train_troops":
-      return "下一步：打开「队列」查看募兵进度，或在「军事」面板募兵（QUEST-003 自动累计练兵进度）。";
+      return "前往「军事」募兵，可在「队列」查看进度。";
     case "build_level":
-      return "下一步：打开「队列」进行内政升级，或点选主城建筑发起升级（建造完成后自动推进日常）。";
+      return "点选主城建筑进行升级，可在「队列」查看进度。";
     case "use_item":
-      return `下一步：打开「背包」，使用远征干粮（item_cfg_id=${action.itemCfgId}）推进战备日常。`;
+      return `前往「背包」使用${itemLabel(action.itemCfgId)}。`;
     case "recruit_hero":
-      return "下一步：打开「将领」完成招募（进度由服务端自动累计）。";
+      return "前往「将领」招募一位将领。";
     case "collect_resource":
-      return "下一步：通过内政收粮/伐木等累积资源，进度由服务端自动挂钩。";
+      return "通过内政采集任务所需的资源。";
     default:
       return "";
   }
@@ -133,19 +135,7 @@ export function formatDailyQuestNextStepHint(action: DailyQuestNavAction): strin
 
 export function formatDailyQuestDetailWithGuidance(q: QuestRow | null): string {
   if (!q) return "（未选中）";
-  const id = q.quest_cfg_id ?? "?";
-  const code = q.quest_code ?? "—";
+  const { title, description, progress } = dailyQuestDisplay(q);
   const tag = dailyObjectiveLabelForQuest(q);
-  const prog =
-    q.progress_target && q.progress_target > 0
-      ? `${q.progress_current ?? 0} / ${q.progress_target}`
-      : String(q.progress_current ?? 0);
-  const lines = [
-    `[${tag}] #${id} · ${code}`,
-    `状态：${questStateLabel(q.state)}`,
-    `进度：${prog}`,
-  ];
-  const nav = resolveDailyQuestNavAction(q);
-  if (nav) lines.push(formatDailyQuestNextStepHint(nav));
-  return lines.join("\n");
+  return [`[${tag}] ${title}`, description, `${questStateLabel(q.state)} · 进度 ${progress}`].filter(Boolean).join("\n");
 }

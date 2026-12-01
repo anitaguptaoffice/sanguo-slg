@@ -90,6 +90,6 @@ export function mountHeroDetailBust(
   }
 
   const head = detailEl.querySelector(".hero-detail-head");
-  if (head) detailEl.insertBefore(img, head);
+  if (head) head.before(img);
   else detailEl.prepend(img);
 }
