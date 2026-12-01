@@ -55,6 +55,6 @@ describe("dailyQuestState", () => {
     const pick = pickDefaultDailyQuest(rows);
     expect(pick?.quest_cfg_id).toBe(1012);
     expect(formatDailyQuestDetail(pick)).toContain("为城池收集五千粮食");
-    expect(formatDailyQuestDetail({ quest_cfg_id: 1012, state: 1 })).toContain("日课·筹粮");
+    expect(formatDailyQuestDetail({ quest_cfg_id: 1012, title: "模板#1012", state: 1 })).toContain("日课·筹粮");
   });
 });

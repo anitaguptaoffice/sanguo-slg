@@ -46,7 +46,11 @@ const DAILY_CODE_BY_CFG_ID: Record<number, string> = {
 };
 
 export function dailyQuestDisplay(q: QuestRow) {
-  return questDisplay({ ...q, quest_code: q.quest_code || DAILY_CODE_BY_CFG_ID[q.quest_cfg_id ?? 0] });
+  return questDisplay({
+    ...q,
+    quest_code: q.quest_code || DAILY_CODE_BY_CFG_ID[q.quest_cfg_id ?? 0],
+    title: /模板\s*#\s*\d+/.test(q.title ?? "") ? undefined : q.title,
+  });
 }
 
 export type DailyQuestNavAction =
@@ -134,7 +138,7 @@ export function formatDailyQuestNextStepHint(action: DailyQuestNavAction): strin
 }
 
 export function formatDailyQuestDetailWithGuidance(q: QuestRow | null): string {
-  if (!q) return "（未选中）";
+  if (!q) return "";
   const { title, description, progress } = dailyQuestDisplay(q);
   const tag = dailyObjectiveLabelForQuest(q);
   return [`[${tag}] ${title}`, description, `${questStateLabel(q.state)} · 进度 ${progress}`].filter(Boolean).join("\n");

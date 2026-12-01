@@ -263,7 +263,6 @@ export class DailyQuestPanels {
     el.innerHTML = `
       ${productPanelHeaderHtml("日常")}
       <p class="daily-battle-report-banner hidden" data-role="daily-report-banner" data-action="daily-open-reports" role="button" tabindex="0" hidden></p>
-      <p data-role="daily-hint">日常多链；接取后由服务端自动累积进度，无需手填上报。</p>
       <div class="daily-chain-tabs" data-role="daily-chain-tabs" role="tablist" aria-label="日常链类型"></div>
       <div class="content-panel-actions">
         <button type="button" class="art-btn-primary art-btn-primary-full" data-action="refresh-daily">刷新列表</button>
