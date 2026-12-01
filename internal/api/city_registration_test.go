@@ -30,7 +30,11 @@ func TestCityMonarchRestorePreservesLegacyHeroesPG(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer tx.Rollback(ctx)
+	defer func() {
+		if err := tx.Rollback(ctx); err != nil {
+			t.Errorf("rollback monarch test transaction: %v", err)
+		}
+	}()
 	// Private tables inherit the real hero columns. Omit the later template-uniqueness
 	// index to exercise recovery of old installations containing two copies.
 	_, err = tx.Exec(ctx, `
