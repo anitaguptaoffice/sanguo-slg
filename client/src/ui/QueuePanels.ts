@@ -488,20 +488,19 @@ export class QueuePanels {
     el.className = "content-panel product-chrome-panel hidden";
     el.dataset.centerPanel = "queue";
     el.innerHTML = `
-      ${productPanelHeaderHtml("队列")}
+      ${productPanelHeaderHtml("队列", { extraActionsHtml: '<button type="button" class="product-btn-ghost" data-action="refresh-queue">刷新</button>' })}
       <p class="queue-panel-overview" data-role="queue-overview"></p>
       <p class="${QUEUE_NEXT_FINISH_PREVIEW_CLASS} hidden" data-role="queue-next-finish-preview" data-action="${QUEUE_NEXT_FINISH_PREVIEW_ACTION}" role="button" tabindex="0" hidden></p>
       <div class="queue-build-matrix" data-role="queue-build-matrix" aria-label="七槽建造状态"></div>
-      <p class="queue-panel-hint">内政升级与募兵排队（打开时每秒刷新）。进行中建造可使用短促工符加速。</p>
-      <div class="content-panel-actions">
-        <button type="button" class="art-btn-primary art-btn-primary-full" data-action="refresh-queue">刷新内政</button>
-      </div>
       <div class="panel-scroll-body" data-role="queue-scroll">
-        <ul class="queue-list" data-role="queue-build-list"></ul>
-        <div class="queue-military-section hidden" data-role="queue-military-section">
-          <p class="queue-military-heading">募兵队列</p>
+        <section class="queue-building-section">
+          <h4>建造队列</h4>
+          <ul class="queue-list" data-role="queue-build-list"></ul>
+        </section>
+        <section class="queue-military-section hidden" data-role="queue-military-section">
+          <h4 class="queue-military-heading">募兵队列</h4>
           <ul class="queue-list" data-role="queue-recruit-list"></ul>
-        </div>
+        </section>
       </div>
       <p class="queue-panel-status" data-role="queue-status"></p>
     `;

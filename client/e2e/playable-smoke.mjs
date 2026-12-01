@@ -8,6 +8,7 @@
  *
  * Usage: APP_URL=http://127.0.0.1:4173 node e2e/playable-smoke.mjs
  */
+import assert from "node:assert/strict";
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { chromium } from "playwright";
@@ -45,7 +46,14 @@ async function main() {
     if (serverCount < 1) throw new Error("server list is empty; gateway unreachable");
     record("gateway connected", { detail: `${serverCount} server(s) listed` });
 
-    await page.locator(".server-list li").first().click();
+    const shot = name => page.screenshot({ path: path.join(SCREENSHOT_DIR, name + ".png") });
+    await shot("server-select");
+    await page.setViewportSize({ width: 390, height: 844 });
+    const entry = await page.locator("#server-select-overlay").boundingBox();
+    assert(entry && entry.x >= 0 && entry.y >= 0 && entry.y + entry.height <= 845);
+    await shot("server-select-portrait");
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await page.locator(".server-list li button").first().click();
     await page.locator('[data-action="enter-game"]:not([disabled])').click();
     await page.waitForSelector(".main-city-toolbar", { timeout: 45000 });
     await page.waitForSelector('[data-action="open-world-map"]', { timeout: 15000 });
@@ -63,11 +71,49 @@ async function main() {
       detail: `${resourceAmounts} resource entries · ${hudText.replace(/\s+/g, " ").slice(0, 100)}`,
     });
 
+    await shot("city");
+    await page.setViewportSize({ width: 390, height: 844 });
+    const cityPlots = page.getByRole("navigation", { name: "内城建筑" });
+    await cityPlots.waitFor();
+    assert.equal(await cityPlots.getByRole("button").count(), 16);
+    await shot("city-portrait");
+    await cityPlots.locator('[data-slot-key="hall"]').click();
+    const building = page.locator(".building-panel:not(.hidden)");
+    await building.waitFor();
+    await building.locator(".product-panel-close").click();
+    const switchCity = page.locator('[data-action="toggle-city-scene"]');
+    await switchCity.click();
+    const fields = page.getByRole("navigation", { name: "外城建筑" });
+    await fields.waitFor();
+    assert.equal(await fields.getByRole("button").count(), 4);
+    await fields.locator('[data-slot-key="farm"]').click();
+    await building.waitFor();
+    await building.locator(".product-panel-close").click();
+    await switchCity.click();
+    record("portrait city buildings usable", { detail: "390 × 844, hall and farm opened" });
+    const more = page.locator('[data-action="toggle-toolbar-more"]');
+    await page.setViewportSize({ width: 900, height: 520 });
+    const nav = page.locator(".main-city-toolbar");
+    const primaryButtons = nav.locator(".toolbar-scroll-inner > button");
+    for (const button of await primaryButtons.all()) {
+      const box = await button.boundingBox();
+      assert(box && box.x >= 0 && box.x + box.width <= 901 && box.y + box.height <= 521,
+        "compact navigation clipped: " + await button.innerText());
+    }
+    await shot("city-compact");
+    await more.click();
+    await page.locator('[data-role="toolbar-more-drawer"]').waitFor();
+    await shot("navigation-compact");
+    await page.keyboard.press("Escape");
+    assert.equal(await more.getAttribute("aria-expanded"), "false");
+    record("compact navigation usable", { detail: "900 × 520, menu dismissed with Escape" });
+    await page.setViewportSize({ width: 1280, height: 720 });
+
     await page.locator('[data-action="open-world-map"]').click();
     await page.waitForSelector('[data-role="world-map-layer"]:not(.hidden)', { timeout: 15000 });
     await page.waitForFunction(
-      () => /已载入\s+\d+\s+格/.test(document.querySelector('[data-role="world-map-status"]')?.textContent ?? ""),
-      { timeout: 30000 },
+      () => Number(document.querySelector('[data-role="world-map-status"]')?.dataset.loadedTiles) > 0,
+      undefined, { timeout: 30000 },
     );
     const mapStatus = (await page.locator('[data-role="world-map-status"]').innerText()).trim();
     const mapPixel = await page.evaluate(() => {
@@ -81,10 +127,16 @@ async function main() {
     }
     record("world map rendered", { detail: `${mapStatus} · centre pixel ${mapPixel.join(",")}` });
     await page.screenshot({ path: path.join(SCREENSHOT_DIR, "world-map.png") });
-    await page.locator('[data-action="world-map-close"]').click();
+    const mapCanvas = page.locator('[data-role="world-map-canvas"]');
+    const mapBox = await mapCanvas.boundingBox();
+    await mapCanvas.click({ position: { x: mapBox.width / 2, y: mapBox.height / 2 } });
+    const ownCity = page.locator('[data-role="world-map-detail"]');
+    await ownCity.waitFor();
+    assert(!(await ownCity.innerText()).includes("普通野地"));
+    await ownCity.getByRole("button", { name: "返回主城" }).click();
     await page.waitForFunction(
       () => document.querySelector('[data-role="world-map-layer"]')?.classList.contains("hidden"),
-      { timeout: 10000 },
+      undefined, { timeout: 10000 },
     );
 
     const worldBtn = page.locator('[data-action="toggle-world"]');

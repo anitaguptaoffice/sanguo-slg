@@ -31,6 +31,8 @@ describe("appendHudResourceStrip", () => {
     const strip = hud.querySelector('[data-role="hud-resources"]');
     expect(strip).toBeTruthy();
     expect(strip?.querySelectorAll("img.hud-resource-icon").length).toBe(4);
+    expect(Array.from(strip!.querySelectorAll(".hud-resource-label"), node => node.textContent))
+      .toEqual(["粮草", "木材", "铁锭", "石料", "黄金"]);
     expect(strip?.querySelector('[data-resource="gold"] .hud-resource-amount')?.textContent).toBe("9");
   });
 
@@ -75,7 +77,7 @@ describe("appendHudResourceStrip", () => {
     appendHudResourceStrip(hud, { food: 1, gold: 2 }, assets);
     const strip = hud.querySelector('[data-role="hud-resources"]');
     expect(strip?.querySelector("img")).toBeNull();
-    expect(strip?.textContent).toContain("粮 1");
+    expect(strip?.querySelector('[data-resource="food"]')?.textContent).toBe("粮草 1");
     expect(strip?.querySelector('[data-resource="gold"] .hud-resource-amount')?.textContent).toBe("2");
   });
 });

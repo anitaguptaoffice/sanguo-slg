@@ -74,7 +74,7 @@ async function toolbar(name) {
 async function openMap() {
   await toolbar("open-world-map");
   await role("world-map-layer").waitFor({ state: "visible" });
-  await until("populated world viewport", async () => /已载入\s+[1-9]\d*\s+格/.test(await role("world-map-status").innerText()));
+  await until("populated world viewport", async () => Number(await role("world-map-status").getAttribute("data-loaded-tiles")) > 0);
 }
 
 async function enterFirstCity(home) {
@@ -133,12 +133,14 @@ async function observeCanvas() {
   await page.evaluate(() => {
     const original = CanvasRenderingContext2D.prototype.fillText;
     window.battleSmokeFrames = [];
+    let phaseLabel;
     CanvasRenderingContext2D.prototype.fillText = function(text, x, y, ...rest) {
+      if (this.canvas.dataset.role === "world-map-canvas" && (text === "出征" || text === "返城")) phaseLabel = text;
       if (this.canvas.dataset.role === "world-map-canvas" && /^\d+:\d{2}$/.test(text)) {
         const frames = window.battleSmokeFrames;
         if (frames.length > 200) frames.shift();
         frames.push({ x: x - this.canvas.clientWidth / 2, y: y - this.canvas.clientHeight / 2,
-          eta: text, at: Date.now() });
+          eta: text, phaseLabel, at: Date.now() });
       }
       return original.call(this, text, x, y, ...rest);
     };
@@ -155,7 +157,8 @@ async function verifyMovement(direction, start, end) {
         const [minutes, seconds] = frame.eta.split(":").map(Number);
         const fraction = Math.min(1, Math.max(0, (frame.at - start) / (end - start)));
         const progress = sign > 0 ? fraction : 1 - fraction;
-        return Math.abs(minutes * 60 + seconds - Math.ceil((end - frame.at) / 1000)) <= 1
+        return frame.phaseLabel === (sign > 0 ? "出征" : "返城")
+          && Math.abs(minutes * 60 + seconds - Math.ceil((end - frame.at) / 1000)) <= 1
           && Math.abs(frame.x - 32 * progress) < 1;
       });
       const first = frames[0], last = frames.at(-1);

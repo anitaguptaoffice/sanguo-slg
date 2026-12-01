@@ -1,4 +1,5 @@
 import "@/styles/product-chrome-r2.css";
+import "@/styles/game-theme.css";
 import { GameApp } from "@/engine/GameApp";
 
 const viewportRoot = document.getElementById("game-viewport") as HTMLElement | null;

@@ -18,13 +18,9 @@ export function formatBattleReportSideLabel(
   summary: BattleReportSummary | undefined,
 ): string {
   if (side === "attacker") {
-    return summary?.attacker_player_id
-      ? `攻方玩家#${summary.attacker_player_id}`
-      : "攻方";
+    return summary?.attacker_display_name?.trim() || "攻方";
   }
-  if (summary?.defender_player_id) return `守方玩家#${summary.defender_player_id}`;
-  if (summary?.defender_city_id) return `城池#${summary.defender_city_id}`;
-  return "守方";
+  return summary?.defender_display_name?.trim() || (summary?.defender_city_id ? "城内守军" : "守方");
 }
 
 /** 开局兵力：优先第 1 回合快照，否则 final_* 终局兵力。 */

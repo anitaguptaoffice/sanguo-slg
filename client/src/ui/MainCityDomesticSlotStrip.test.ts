@@ -2,20 +2,44 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { MainCityDomesticSlotStrip } from "./MainCityDomesticSlotStrip";
 import * as matrix from "@/net/buildQueueMatrix";
 import type { MainCitySession } from "@/net/bootstrapSession";
+import type { CitySceneMode } from "@/engine/mainCitySlots";
 
 const roots: HTMLElement[] = [];
 afterEach(() => { roots.splice(0).forEach(root => root.remove()); vi.restoreAllMocks(); });
-function setup() {
+function setup(mode?: () => CitySceneMode) {
   const mount = document.createElement("div"); document.body.append(mount); roots.push(mount);
   const selected = vi.fn();
   const labels = { hall: "官府", farm: "农田" };
   const session = { buildings: [{ slot_key: "hall", level: 1, upgrade_finish_at_ms: 0 }] } as MainCitySession;
-  const strip = new MainCityDomesticSlotStrip(mount, labels, () => session, selected);
+  const strip = new MainCityDomesticSlotStrip(mount, labels, () => session, selected, mode);
   strip.attach();
   return { mount, selected, labels, session, strip, buttons: () => [...mount.querySelectorAll("button")] };
 }
 
 describe("CLIENT-REPAIR-006 stable seven-slot DOM", () => {
+  it("shows every city building and its live state in portrait, and follows the active city", () => {
+    let mode: CitySceneMode = "inner";
+    const query = { matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn() };
+    vi.stubGlobal("matchMedia", () => query);
+    try {
+      const { strip, session, mount, buttons, selected } = setup(() => mode);
+      expect(buttons()).toHaveLength(16);
+      expect(buttons()[0].textContent).toBe("官府1 级");
+      expect(mount.querySelector("h2")?.textContent).toBe("内城建筑");
+      expect(mount.querySelector("header span")?.textContent).toBe("已建 1 / 16");
+      session.buildings.push({ slot_key: "inn", level: 0, upgrade_finish_at_ms: Date.now() + 10000 });
+      strip.sync();
+      expect(mount.querySelector('[data-slot-key="inn"]')?.textContent).toBe("客栈建造中");
+      mode = "outer";
+      strip.sync();
+      expect(mount.querySelector("h2")?.textContent).toBe("外城建筑");
+      expect(buttons().map(button => button.textContent)).toEqual(["农田未建", "伐木场未建", "采石场未建", "铁矿未建"]);
+      buttons()[0].click();
+      expect(selected).toHaveBeenCalledExactlyOnceWith("farm");
+      strip.detach();
+      expect(query.removeEventListener).toHaveBeenCalledOnce();
+    } finally { vi.unstubAllGlobals(); }
+  });
   it("preserves all nodes, native focus, scroll and external highlight on repeated sync", () => {
     const { mount, strip, buttons } = setup();
     const initial = buttons(); const hall = initial[0]; hall.focus();
@@ -35,6 +59,7 @@ describe("CLIENT-REPAIR-006 stable seven-slot DOM", () => {
     session.buildings[0].upgrade_finish_at_ms += 30_000; strip.sync();
     labels.hall = "新官府"; strip.setSelectedSlotKey("hall");
     expect(hall.getAttribute("aria-label")).toBe("新官府 · 升级中");
+    expect(hall.textContent).toBe("新官府");
     expect(hall.classList.contains("main-city-slot-overlay-cell-selected")).toBe(true);
     expect(document.activeElement).toBe(hall); expect(buttons()[0]).toBe(hall);
     hall.disabled = true; strip.sync(); hall.click(); expect(selected).not.toHaveBeenCalled();

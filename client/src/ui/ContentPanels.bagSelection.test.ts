@@ -35,8 +35,8 @@ describe("owned bag native selection", () => {
   it("offers owned IDs plus existing defaults, with stable labels and counts", async () => {
     const f = await setup();
     expect([...f.select.options].map(o => o.value)).toEqual(["2001", "2002", "2003", "2004", "2005", "2007", "2020", "9999"]);
-    expect(f.select.querySelector('[value="2002"]')?.textContent).toBe("2002 木料捆·初备 · 持有 2");
-    expect(f.select.querySelector('[value="2007"]')?.textContent).toBe("2007 常备粮垛 · 持有 1");
+    expect(f.select.querySelector('[value="2002"]')?.textContent).toBe("木料捆·初备 · 持有 2");
+    expect(f.select.querySelector('[value="2007"]')?.textContent).toBe("常备粮垛 · 持有 1");
     expect(f.mount.querySelector('[data-item-cfg-id="2007"] .bag-stack-name')?.textContent).toBe("常备粮垛");
   });
   it.each([[2007, 1], [2002, 2]])("submits natively selected #%i with count %i and preserves depleted selection", async (id, count) => {

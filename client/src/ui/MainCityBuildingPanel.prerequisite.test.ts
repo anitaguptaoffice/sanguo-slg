@@ -21,7 +21,7 @@ describe("building hall prerequisites", () => {
     let session = initial;
     const onUpgrade = vi.fn();
     panel = new MainCityBuildingPanel(document.createElement("div"),
-      { farm: "农田", hall: "城主府" }, () => session, onUpgrade, () => submitState);
+      { farm: "农田", hall: "官府" }, () => session, onUpgrade, () => submitState);
     panel.attach();
     panel.selectSlot("farm");
     const root = panel.getRoot();
@@ -37,7 +37,7 @@ describe("building hall prerequisites", () => {
   it("disables affordable farm 2→3 at hall 2 with an accessible actionable reason", () => {
     const { button, hint, hintRow, onUpgrade } = mount();
     expect(button.disabled).toBe(true);
-    expect(hint.textContent).toBe("需城主府达到 Lv3（当前 Lv2）；请先升级城主府");
+    expect(hint.textContent).toBe("需官府达到 Lv3（当前 Lv2）；请先升级官府");
     expect(hintRow.classList.contains("hidden")).toBe(false);
     expect(button.getAttribute("aria-describedby")).toBe(hint.id);
     button.click();
@@ -101,7 +101,7 @@ describe("building hall prerequisites", () => {
     const { hint, button } = mount(city(2), "error");
     panel.setFormError("服务端错误");
     panel.sync();
-    expect(hint.textContent).toContain("需城主府达到 Lv3");
+    expect(hint.textContent).toContain("需官府达到 Lv3");
     expect(button.disabled).toBe(true);
     expect(panel.getRoot().querySelector('[data-role="build-form-error"]')?.textContent).toBe("服务端错误");
   });

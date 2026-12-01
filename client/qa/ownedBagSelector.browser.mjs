@@ -11,6 +11,7 @@ mkdirSync(out, { recursive: true });
 const vite = spawn(process.execPath, ['node_modules/vite/bin/vite.js', '--host', '127.0.0.1', '--port', '16493', '--strictPort'], { cwd: client, stdio: ['ignore', openSync(out + '/vite.log', 'w'), 'inherit'] });
 const report = { source: execFileSync('git', ['rev-parse', 'HEAD'], { cwd: client }).toString().trim(), boundary: 'Sandboxed Chromium, real production component/CSS, isolated gateway fixtures only. Not native progression or backend proof.', cases: [], errors: [] };
 const entry = `import {ContentPanels} from '/src/ui/ContentPanels.ts';
+import '/src/styles/product-chrome-r2.css'; import '/src/styles/game-theme.css';
 import {computeLayoutViewport,applyLayoutFrameStyles,syncLayoutViewportRootClass} from '/src/engine/layoutViewport.ts';
 const mount=document.getElementById('layout-frame');mount.replaceChildren();const vp=computeLayoutViewport(innerWidth,innerHeight);applyLayoutFrameStyles(mount,vp);syncLayoutViewportRootClass(mount,vp);
 let s={serverId:1,cityId:11,player:{player_id:4},wallet:{food:100},bag:[{item_cfg_id:2001,quantity:1},{item_cfg_id:2002,quantity:2},{item_cfg_id:2004,quantity:1},{item_cfg_id:2005,quantity:1},{item_cfg_id:2007,quantity:1},{item_cfg_id:9999,quantity:1}],buildings:[],cityTroops:[]};
@@ -20,7 +21,7 @@ window.qa={calls,pending,get s(){return s},get returned(){return returned},chang
 let browser;
 try {
   for (let i = 0; i < 100; i++) { try { if ((await fetch(url)).ok) break; } catch {} await new Promise(r => setTimeout(r, 100)); }
-  browser = await chromium.launch({ executablePath: '/tmp/sanguo-playwright/chromium_headless_shell-1148/chrome-linux/headless_shell', chromiumSandbox: true });
+  browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH ?? '/tmp/sanguo-playwright/chromium_headless_shell-1148/chrome-linux/headless_shell', chromiumSandbox: true });
   for (const [width, height] of [[1280, 720], [1600, 900]]) {
     const page = await browser.newPage({ viewport: { width, height } });
     page.on('pageerror', e => report.errors.push(String(e)));
@@ -29,7 +30,7 @@ try {
     const select = page.locator('[data-field="item-id"]'), use = page.locator('[data-action="use-item"]');
     await page.locator('[data-item-cfg-id="2007"] .bag-stack-name').waitFor();
     const options = await select.locator('option').allTextContents();
-    assert.ok(options.includes('2007 常备粮垛 · 持有 1')); assert.ok(options.includes('2002 木料捆·初备 · 持有 2'));
+    assert.ok(options.includes('常备粮垛 · 持有 1')); assert.ok(options.includes('木料捆·初备 · 持有 2'));
     await select.selectOption('2007'); assert.equal(await select.inputValue(), '2007');
     const bounds = await select.evaluate(el => { const r = el.getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height }; });
     assert.ok(bounds.width > 0 && bounds.height > 0 && bounds.x >= 0 && bounds.x + bounds.width <= width);

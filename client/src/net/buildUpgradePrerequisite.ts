@@ -12,7 +12,7 @@ export function buildUpgradePrerequisiteHint(
       (max, b) => b.building_cfg_id === 1 ? max : Math.max(max, b.level ?? 0), 0,
     );
     return highestOtherLevel > targetLevel
-      ? `城主府目标等级不能低于其他建筑（当前最高 Lv${highestOtherLevel}）`
+      ? `官府目标等级不能低于其他建筑（当前最高 Lv${highestOtherLevel}）`
       : null;
   }
   const hallLevel = buildings.find((b) => b.building_cfg_id === 1)?.level ?? 0;
@@ -21,6 +21,6 @@ export function buildUpgradePrerequisiteHint(
     ? Math.max(BUILDING_UNLOCK_HALL[buildingCfgId] ?? 1, 1)
     : targetLevel;
   return hallLevel < requiredLevel
-    ? `需城主府达到 Lv${requiredLevel}（当前 Lv${hallLevel}）；请先升级城主府`
+    ? `需官府达到 Lv${requiredLevel}（当前 Lv${hallLevel}）；请先升级官府`
     : null;
 }

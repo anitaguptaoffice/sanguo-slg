@@ -23,7 +23,7 @@ describe("battleReportSideLink", () => {
     const parts = formatBattleReportSideSummary(report);
     expect(parts.attackerLine).toContain("演示君主");
     expect(parts.attackerLine).toContain("将领 Lv12");
-    expect(parts.defenderLine).toContain("玩家#10002");
+    expect(parts.defenderLine).toContain("领主部队");
     expect(parts.defenderLine).toContain("关羽");
     expect(parts.headline).toContain("|");
   });

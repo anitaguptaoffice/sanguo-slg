@@ -1,4 +1,5 @@
 import { readMarchListSnapshot } from "@/net/marchListSnapshot";
+import { productPanelHeaderHtml } from "@/ui/panelChromeHeader";
 import { beginMarchSnapshotRead } from "@/net/marchSnapshotRead";
 import { captureActor } from "@/net/actorContext";
 import { captureCenterPanelIntent, openCenterPanel, toggleCenterPanel } from "@/ui/centerPanelForeground";
@@ -497,7 +498,7 @@ export class MarchListPanel {
     el.className = "content-panel hidden march-intel-panel";
     el.dataset.centerPanel = "march";
     el.innerHTML = `
-      <h3>行军</h3>
+      ${productPanelHeaderHtml("行军")}
       <p class="${MARCH_SUBMIT_INTEL_HANDOFF_STRIP_CLASS} hidden" data-role="${MARCH_SUBMIT_INTEL_HANDOFF_LINE_ROLE}" aria-live="polite"></p>
       <p class="product-panel-subhint" data-role="march-hint">进行中行军每 ${this.pollIntervalMs / 1000} 秒自动刷新，点选条目查看详情。</p>
       <fieldset class="march-dest-filter" data-role="march-dest-filter">
@@ -1158,6 +1159,10 @@ export class MarchListPanel {
   }
 
   private onClick(ev: Event): void {
+    if ((ev.target as HTMLElement).closest('[data-action="close-panel"]')) {
+      this.toggle();
+      return;
+    }
     const phaseChip = (ev.target as HTMLElement).closest('[data-action="march-phase-filter-chip"]');
     if (phaseChip) {
       const phase = parseMilitaryListPhaseChipPhase(phaseChip.getAttribute("data-phase"));

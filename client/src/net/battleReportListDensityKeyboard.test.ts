@@ -23,7 +23,7 @@ describe("battleReportListDensityKeyboard (CLIENT-239)", () => {
   };
 
   it("formats density title, timestamp, and coord lines", () => {
-    expect(formatBattleReportListDensityTitleLine(summary)).toBe("#42 · 守方玩家#9");
+    expect(formatBattleReportListDensityTitleLine(summary)).toBe("领主交战");
     expect(formatBattleReportListDensityTimestampLine(summary)).toContain("2024");
     expect(formatBattleReportListDensityCoordLine(summary)).toContain("12");
     expect(formatBattleReportListDensityCoordLine(summary)).toContain("34");

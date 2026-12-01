@@ -14,7 +14,7 @@ export const MINIMAP_LAYOUT_RECT = { x: 1310, y: 72, w: 270, h: 210 };
 export const MINIMAP_NARROW_EXPANDED_LAYOUT_RECT = { x: 1248, y: 64, w: 340, h: 252 };
 
 /** 折叠后仅保留角标条，不占原 270×210 槽位 hit 区。 */
-export const MINIMAP_COLLAPSED_CHROME_RECT = { x: 1310, y: 72, w: 112, h: 28 };
+export const MINIMAP_COLLAPSED_CHROME_RECT = { x: 1416, y: 78, w: 160, h: 40 };
 
 export type MinimapLayoutRect = typeof MINIMAP_LAYOUT_RECT;
 
@@ -279,9 +279,9 @@ export function readMinimapCollapsedFromSession(
     : null,
 ): boolean {
   try {
-    return storage?.getItem(MINIMAP_COLLAPSED_SESSION_KEY) === "1";
+    return storage?.getItem(MINIMAP_COLLAPSED_SESSION_KEY) !== "0";
   } catch {
-    return false;
+    return true;
   }
 }
 

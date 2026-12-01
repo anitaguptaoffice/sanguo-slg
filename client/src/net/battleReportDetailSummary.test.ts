@@ -14,10 +14,10 @@ describe("battleReportDetailSummary", () => {
     location_y: 4,
   };
 
-  it("formats side labels from summary ids", () => {
-    expect(formatBattleReportSideLabel("attacker", summary)).toBe("攻方玩家#10");
-    expect(formatBattleReportSideLabel("defender", summary)).toBe("守方玩家#20");
-    expect(formatBattleReportSideLabel("defender", { defender_city_id: 5 })).toBe("城池#5");
+  it("uses readable labels when the summary only has IDs", () => {
+    expect(formatBattleReportSideLabel("attacker", summary)).toBe("攻方");
+    expect(formatBattleReportSideLabel("defender", summary)).toBe("守方");
+    expect(formatBattleReportSideLabel("defender", { defender_city_id: 5 })).toBe("城内守军");
   });
 
   it("prefers opening round troops over final maps", () => {

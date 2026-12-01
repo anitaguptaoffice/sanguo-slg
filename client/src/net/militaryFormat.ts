@@ -1,4 +1,5 @@
 import { localCalendarDayKey } from "@/net/socialFormat";
+import { itemLabel } from "@/net/contentFormat";
 
 /** 兵种配置 ID → 展示名（与 spec/data cfg_unit 一致）。 */
 export const UNIT_LABEL: Record<number, string> = {
@@ -460,7 +461,7 @@ export function formatBattleReportRowSummarySansCoord(r: BattleReportSummary): s
 export function formatReportLine(r: BattleReportSummary): string {
   const when = formatTimeMs(r.created_at_ms);
   const coord = formatReportCoord(r);
-  return `#${r.report_id ?? "?"} ${coord} ${formatBattleOutcome(r.outcome)} · ${when}`;
+  return `${coord} ${formatBattleOutcome(r.outcome)} · ${when}`;
 }
 
 export function battleReportListLines(reports: BattleReportSummary[]): string[] {
@@ -470,10 +471,11 @@ export function battleReportListLines(reports: BattleReportSummary[]): string[] 
 
 /** 战报列表行：守方/对手标签（不含坐标，坐标单独突出展示）。 */
 export function formatBattleReportFoeWithoutCoord(r: BattleReportSummary): string {
-  const parts: string[] = [];
-  if (r.defender_player_id) parts.push(`守方玩家#${r.defender_player_id}`);
-  if (r.defender_city_id) parts.push(`城池#${r.defender_city_id}`);
-  return parts.length ? parts.join(" · ") : "对手信息未记录";
+  const name = r.defender_display_name?.trim();
+  if (name) return `对阵${name}`;
+  if (r.defender_city_id) return "城池攻防";
+  if (r.defender_player_id) return "领主交战";
+  return r.location_x != null && r.location_y != null ? "野外交战" : "战斗记录";
 }
 
 function battleReportListSideShort(
@@ -483,22 +485,18 @@ function battleReportListSideShort(
   if (side === "attacker") {
     const name = r.attacker_display_name?.trim();
     if (name) return name;
-    if (r.attacker_player_id) return `玩家#${r.attacker_player_id}`;
-    return "攻方";
+    return "出征部队";
   }
   const name = r.defender_display_name?.trim();
   if (name) return name;
-  if (r.defender_player_id) return `玩家#${r.defender_player_id}`;
-  if (r.defender_city_id) return `城池#${r.defender_city_id}`;
-  return "守方";
+  return r.defender_city_id ? "城内守军" : "驻守部队";
 }
 
 /** 战报列表主行：战报标题 + 时间（CLIENT-176）。 */
 export function formatBattleReportListPrimaryLine(r: BattleReportSummary): string {
-  const id = r.report_id ?? "?";
   const title = formatBattleReportFoeWithoutCoord(r);
   const when = formatTimeMs(r.created_at_ms);
-  return `#${id} · ${title} · ${when}`;
+  return `${title} · ${when}`;
 }
 
 /** 战报列表次行：胜负 + 攻守方简称 + 坐标（ListBattleReports 既有字段，CLIENT-176）。 */
@@ -543,9 +541,8 @@ export const BATTLE_REPORT_OUTCOME_BAND_CLASS = "battle-report-outcome-band";
 
 export function formatBattleReportOutcomeHeadline(r: BattleReportSummary): string {
   const outcome = formatBattleOutcome(r.outcome);
-  const id = r.report_id ?? "?";
   const foe = formatBattleReportFoeWithoutCoord(r);
-  return `${outcome} · 战报 #${id} · ${foe}`;
+  return `${foe} · ${outcome}`;
 }
 
 /** 战报详情 outcome 色带下方回合摘要条（CLIENT-208；只读既有 detail JSON）。 */
@@ -586,7 +583,6 @@ export function formatBattleReportFoeSummary(r: BattleReportSummary): string {
   const foe = formatBattleReportFoeWithoutCoord(r);
   const hasCoord = r.location_x != null || r.location_y != null;
   if (!hasCoord) return foe;
-  if (foe === "对手信息未记录") return formatReportCoord(r);
   return `${foe} · ${formatReportCoord(r)}`;
 }
 
@@ -719,7 +715,7 @@ export function formatBattleReportContext(detail: BattleReportDetailView | undef
       .map(([key, value]) => `${key}${value}`);
     const items = (loot.items ?? [])
       .filter((it) => (it.count ?? 0) > 0)
-      .map((it) => `道具#${it.item_cfg_id}×${it.count}`);
+      .map((it) => `${itemLabel(it.item_cfg_id, "物资")}×${it.count}`);
     if (resources.length || items.length) parts.push(`战利品：${[...resources, ...items].join(" ")}`);
   }
   if ((detail.hero_exp_gained ?? 0) > 0) parts.push(`主将经验 +${detail.hero_exp_gained}`);
@@ -729,12 +725,12 @@ export function formatBattleReportContext(detail: BattleReportDetailView | undef
 }
 
 export function formatBattleReportDetail(
-  reportId: number,
+  _reportId: number,
   summary: BattleReportSummary | undefined,
   detail: BattleReportDetailView | undefined,
 ): string {
   const roundCount = detail?.rounds?.length ?? 0;
-  const head = summary ? formatReportLine(summary) : `#${reportId}`;
+  const head = summary ? formatReportLine(summary) : "战斗记录";
   return (
     `${head}\n` +
     `结果：${formatBattleResultText(detail?.result)}\n` +

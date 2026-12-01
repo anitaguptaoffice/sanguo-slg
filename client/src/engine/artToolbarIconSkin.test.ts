@@ -58,8 +58,9 @@ describe("resolveToolbarIconPack", () => {
 });
 
 describe("mountToolbarIcons", () => {
-  it("maps sixteen toolbar actions to two-character labels and icon nodes", () => {
-    expect(Object.keys(TOOLBAR_ICON_BY_ACTION)).toHaveLength(16);
+  it("uses distinct icons for city affairs, the outer city and the world map", () => {
+    expect(TOOLBAR_ICON_BY_ACTION["toggle-queue"].label).toBe("城务");
+    expect(TOOLBAR_ICON_BY_ACTION["open-world-map"].assetId).not.toBe(TOOLBAR_ICON_BY_ACTION["toggle-city-scene"].assetId);
     const root = document.createElement("div");
     root.innerHTML = `
       <div class="toolbar-scroll-inner">

@@ -41,8 +41,7 @@ export function formatHotelRecruitGatewayError(err: unknown): string {
   const trimmed = raw.trim();
   for (const [key, hint] of Object.entries(HOTEL_ERR_HINT)) {
     if (trimmed.includes(key)) {
-      const code = err instanceof Error ? (err as Error & { code?: number }).code : undefined;
-      return code != null ? `${hint} [${code}]` : hint;
+      return hint;
     }
   }
   return formatPanelGatewayErrorFromUnknown("recruit", err);

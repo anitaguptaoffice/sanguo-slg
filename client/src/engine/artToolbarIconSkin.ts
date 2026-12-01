@@ -2,6 +2,16 @@ import type { AssetLoader } from "@/engine/AssetLoader";
 
 /** ART-TOOLBAR-ICONS-007/009: mount sprites inside toolbar chrome; hit target stays the button. */
 export const TOOLBAR_ICON_BY_ACTION: Record<string, { assetId: string; label: string; title: string }> = {
+  "open-world-map": {
+    assetId: "ui.icon.toolbar.world.v1",
+    label: "大地图",
+    title: "打开世界大地图",
+  },
+  "toggle-city-scene": {
+    assetId: "world.obj.city.town.v1",
+    label: "外城",
+    title: "切换内城或外城",
+  },
   "toggle-military": {
     assetId: "ui.icon.toolbar.military.v1",
     label: "军事",
@@ -44,8 +54,8 @@ export const TOOLBAR_ICON_BY_ACTION: Record<string, { assetId: string; label: st
   },
   "toggle-queue": {
     assetId: "ui.icon.toolbar.queue.v1",
-    label: "队列",
-    title: "队列",
+    label: "城务",
+    title: "城务，建设与募兵队列",
   },
   "toggle-bag": {
     assetId: "ui.icon.toolbar.bag.v1",

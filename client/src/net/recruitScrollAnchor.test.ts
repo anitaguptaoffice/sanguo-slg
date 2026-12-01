@@ -45,4 +45,13 @@ describe("recruit scroll anchor session", () => {
   it("scrollToRecruitTemplateRow returns false when row missing", () => {
     expect(scrollToRecruitTemplateRow(document.createElement("div"), 999)).toBe(false);
   });
+
+  it("scrolls to the visible selection when the template catalog is closed", () => {
+    const panel = document.createElement("div");
+    panel.innerHTML = '<select data-field="template-select"></select><details><ul><li data-template-id="1001"></li></ul></details>';
+    const select = panel.querySelector("select")!;
+    select.scrollIntoView = vi.fn();
+    expect(scrollToRecruitTemplateRow(panel, 1001)).toBe(true);
+    expect(select.scrollIntoView).toHaveBeenCalledOnce();
+  });
 });

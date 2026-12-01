@@ -47,12 +47,12 @@ it("requires a separate explicit registration click and never authenticates or c
   f.fill("  fresh  ", " spaces preserved "); f.button("register-account").click(); await flush();
   expect(f.gateway.register).toHaveBeenCalledExactlyOnceWith("fresh", " spaces preserved "); f.noEntry();
   expect(f.layoutFrame.textContent).toContain("账号已注册");
-  expect(f.layoutFrame.textContent).toContain("可在本页创建首城");
+  expect(f.layoutFrame.textContent).toContain("即可创建首城");
   expect(f.input("password").value).toBe(""); expect(f.button("register-account").disabled).toBe(true);
   f.fill(); f.button("login-existing").click(); await flush();
   expect(f.gateway.login).toHaveBeenCalledTimes(1); expect(f.gateway.listPlayerCities).toHaveBeenCalledTimes(1);
   expect(f.layoutFrame.textContent).toContain("请先创建首城");
-  expect(f.layoutFrame.textContent).toContain("本次注册未登录或建城");
+  expect(f.layoutFrame.textContent).toContain("请重新输入密码并登录");
   expect(f.layoutFrame.textContent).not.toContain("尚未登录");
   expect(f.gateway.createCity).not.toHaveBeenCalled(); expect(f.ctx.switchScene).not.toHaveBeenCalled();
 });
@@ -100,7 +100,7 @@ it("does not transmit credentials over a nonlocal cleartext gateway", async () =
   config.GATEWAY_WS_URL = "ws://example.com/ws";
   const f = await setup(); f.fill(); f.button("register-account").click(); await flush();
   expect(f.gateway.register).not.toHaveBeenCalled(); expect(f.input("password").value).toBe("");
-  expect(f.layoutFrame.textContent).toContain("加密网关"); f.noEntry();
+  expect(f.layoutFrame.textContent).toContain("安全连接"); f.noEntry();
 });
 it("clears unsent password on dismissal and never stores credentials", async () => {
   const f = await setup(), local = vi.spyOn(Storage.prototype, "setItem"); f.fill(); f.close();

@@ -18,6 +18,7 @@ export class GameApp {
   private last = 0;
   private viewport = computeLayoutViewport(LAYOUT_FRAME.w, LAYOUT_FRAME.h);
   private resizeObserver: ResizeObserver | null = null;
+  private readonly canvasStage: HTMLElement;
 
   constructor(
     private readonly viewportRoot: HTMLElement,
@@ -25,6 +26,7 @@ export class GameApp {
     private readonly canvas: HTMLCanvasElement,
     private readonly hud: HTMLElement,
   ) {
+    this.canvasStage = this.canvas.closest<HTMLElement>("#city-stage") ?? this.layoutFrame;
     this.scenes.register(new ServerSelectScene());
     this.scenes.register(new MainCityScene());
   }
@@ -40,14 +42,14 @@ export class GameApp {
     syncLayoutViewportRootClass(this.layoutFrame, this.viewport);
 
     const dpr = window.devicePixelRatio || 1;
-    const frameRect = this.layoutFrame.getBoundingClientRect();
-    const w = Math.max(1, Math.floor(frameRect.width * dpr));
-    const h = Math.max(1, Math.floor(frameRect.height * dpr));
+    const stageRect = this.canvasStage.getBoundingClientRect();
+    const w = Math.max(1, Math.floor(stageRect.width * dpr));
+    const h = Math.max(1, Math.floor(stageRect.height * dpr));
     if (this.canvas.width !== w || this.canvas.height !== h) {
       this.canvas.width = w;
       this.canvas.height = h;
     }
-    this.viewport = computeLayoutViewport(frameRect.width, frameRect.height);
+    this.viewport = computeLayoutViewport(stageRect.width, stageRect.height);
   }
 
   async start(): Promise<void> {

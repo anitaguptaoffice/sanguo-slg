@@ -100,7 +100,7 @@ it("reentry drops prior actor display caches even if the new roster/march reads 
 });
 it("connection failure remains in server selection with an explicit retry and outcome notice", async () => {
   const f = await setup(); f.gateway.connect.mockRejectedValueOnce(new Error("offline")); f.click("return-server-select"); await flush();
-  expect(f.layoutFrame.textContent).toContain("offline"); expect(f.layoutFrame.querySelector('[data-role="return-result-notice"]')).not.toBeNull();
+  expect(f.layoutFrame.textContent).toContain("服务器连接失败，请刷新列表重试"); expect(f.layoutFrame.querySelector('[data-role="return-result-notice"]')).not.toBeNull();
   expect(f.layoutFrame.querySelector<HTMLButtonElement>('[data-action="enter-game"]')!.disabled).toBe(true);
   f.click("refresh-servers"); await flush(); expect(f.gateway.connect).toHaveBeenCalledTimes(2); expect(f.gateway.login).not.toHaveBeenCalled();
 });

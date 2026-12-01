@@ -78,12 +78,14 @@ describe("passing controls", () => {
     const f = await setup();
     expect(f.host().open).toBe(false);
     expect(f.button().closest("details")).toBe(f.host());
-    expect(f.mount.querySelector('li[data-template-id="1002"]')!.closest("details")).toBeNull();
+    const catalog = f.mount.querySelector('li[data-template-id="1002"]')!.closest("details");
+    expect(catalog?.className).toBe("hero-template-catalog");
+    expect(catalog?.open).toBe(false);
     f.click("hero-goto-recruit"); await flush();
     expect(f.select().value).toBe("1002");
     expect(f.mount.querySelector('li[data-template-id="1002"]')!.classList.contains("selected")).toBe(true);
     expect(f.gateway.recruitHero).not.toHaveBeenCalled();
-    expect(f.feedback()).toContain("招募区已预选模板 #1002");
+    expect(f.feedback()).toContain("已选择Template 1002");
   });
   it("fresh public hero deep link genuinely leaves templates cold, then reads one controller route", async () => {
     const f = await setup(true);
@@ -134,7 +136,7 @@ describe("expected behavior regressions", () => {
       expect.soft(f.feedback(), "inner template read must not overwrite newer navigation feedback")
         .not.toContain(fail ? "cold template failure" : "招募模板 3/3 条");
       expect.soft(f.feedback(), "outer continuation must not claim stale handoff success")
-        .not.toContain("招募区已预选模板 #1002");
+        .not.toContain("已选择Template 1002");
       expect(f.gateway.recruitHero).not.toHaveBeenCalled();
     });
   }
@@ -143,7 +145,7 @@ describe("expected behavior regressions", () => {
 it("current cold failure stays truthful and a later explicit retry succeeds", async () => {
   const f = await setup(true); f.startQueue(); f.click("hero-goto-recruit"); await f.drain(true);
   expect(f.feedback()).toContain("cold template failure");
-  expect(f.feedback()).not.toContain("招募区已预选模板 #1002");
+  expect(f.feedback()).not.toContain("已选择Template 1002");
   f.click("hero-goto-recruit"); await f.drain();
   expect(f.host().open).toBe(true); expect(f.select().value).toBe("1002");
   expect(f.gateway.listRecruitTemplates).toHaveBeenCalledTimes(2);
@@ -153,8 +155,8 @@ it("an unavailable template does not claim a successful handoff", async () => {
   const f = await setup(true);
   f.gateway.listRecruitTemplates.mockImplementationOnce(() => Promise.resolve({ templates: templates.slice(0, 1), total_count: 1 }));
   f.click("hero-goto-recruit"); await flush();
-  expect(f.feedback()).toContain("招募模板 #1002 当前不可用，请刷新模板列表");
-  expect(f.feedback()).not.toContain("招募区已预选模板 #1002");
+  expect(f.feedback()).toContain("该将领当前不可招募，请刷新名册");
+  expect(f.feedback()).not.toContain("已选择Template 1002");
 });
 it.each(["close", "reopen", "relogin", "city", "detach", "aba"])("cold handoff loses ownership on %s", async mode => {
   const f = await setup(true); f.startQueue(); f.click("hero-goto-recruit");
@@ -165,7 +167,7 @@ it.each(["close", "reopen", "relogin", "city", "detach", "aba"])("cold handoff l
   if (mode === "detach") { f.panel.detach(); f.panel.attach(); }
   if (mode === "aba") { f.selectHero(8); f.selectHero(7); }
   f.status.mockClear(); await f.drain();
-  expect(f.feedback()).not.toContain("招募区已预选模板 #1002");
+  expect(f.feedback()).not.toContain("已选择Template 1002");
   expect(f.gateway.recruitHero).not.toHaveBeenCalled();
 });
 it("explicit handoff persists across template refresh; new hero restores compact layout", async () => {
@@ -183,7 +185,7 @@ it("manual collapsed recruitment survives data refresh in list view", async () =
 it("a newer bag navigation cancels a cold recruit handoff in FIFO order", async () => {
   const f = await setup(true); f.startQueue(); f.click("hero-goto-recruit");
   f.click("hero-goto-bag-cultivation"); await f.drain();
-  expect(f.feedback()).not.toContain("招募区已预选模板 #1002");
+  expect(f.feedback()).not.toContain("已选择Template 1002");
 });
 
 it("a manual close supersedes a pending cold handoff", async () => {
@@ -191,6 +193,6 @@ it("a manual close supersedes a pending cold handoff", async () => {
   f.host().querySelector("summary")!.click(); expect(f.host().open).toBe(true);
   f.host().querySelector("summary")!.click(); expect(f.host().open).toBe(false);
   await f.drain(); expect(f.host().open).toBe(false);
-  expect(f.feedback()).not.toContain("招募区已预选模板 #1002");
+  expect(f.feedback()).not.toContain("已选择Template 1002");
   expect(f.gateway.recruitHero).not.toHaveBeenCalled();
 });

@@ -28,6 +28,27 @@ describe("CLT-LAYOUT-IDEMPOTENT-001 frame styles", () => {
     applyLayoutFrameStyles(frame, computeLayoutViewport(1000, 1000));
     expect(frame.style.width).toBe("1000px"); expect(frame.style.getPropertyValue("--ui-scale")).toBe("0.625");
   });
+  it("synchronizes canvas pixels and input coordinates to the portrait city stage", async () => {
+    vi.stubGlobal("requestAnimationFrame", vi.fn(() => 1));
+    vi.stubGlobal("cancelAnimationFrame", vi.fn());
+    vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
+    vi.stubGlobal("devicePixelRatio", 2);
+    const root = document.createElement("div");
+    root.innerHTML = '<div><div id="city-stage"><canvas></canvas></div><header></header></div>';
+    const frame = root.firstElementChild as HTMLElement;
+    const stage = frame.querySelector<HTMLElement>("#city-stage")!;
+    const canvas = stage.querySelector("canvas")!;
+    const screen = new DOMRect(0, 0, 390, 844);
+    vi.spyOn(root, "getBoundingClientRect").mockReturnValue(screen);
+    vi.spyOn(frame, "getBoundingClientRect").mockReturnValue(screen);
+    vi.spyOn(stage, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 56, 390, 219.375));
+    const app = new GameApp(root, frame, canvas, frame.querySelector("header")!);
+    try {
+      await app.start();
+      expect([canvas.width, canvas.height]).toEqual([780, 438]);
+      expect(app.getLayoutViewport()).toMatchObject({ uiScale: 390 / 1600, offsetX: 0, offsetY: 0 });
+    } finally { app.destroy(); }
+  });
   it("keeps ResizeObserver, animation-frame DPR changes and narrow-mode transitions live", async () => {
     let tick: FrameRequestCallback = () => {}; let resize: ResizeObserverCallback = () => {};
     vi.stubGlobal("requestAnimationFrame", vi.fn((callback: FrameRequestCallback) => { tick = callback; return 1; }));

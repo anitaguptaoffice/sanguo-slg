@@ -1251,7 +1251,7 @@ describe("HeroMailPanels", () => {
     expect(mount.querySelector('li[data-template-id="1002"]')?.classList.contains("selected")).toBe(true);
   });
 
-  it("hero-goto-recruit writes scroll anchor and scrolls template row (CLIENT-166)", async () => {
+  it("hero-goto-recruit selects the matching name and scrolls to the recruit control", async () => {
     const mount = document.createElement("div");
     const gateway: GatewayPort = {
       listRecruitTemplates: vi.fn().mockResolvedValue({
@@ -1282,8 +1282,8 @@ describe("HeroMailPanels", () => {
     mount.querySelector('[data-action="refresh-templates"]')?.dispatchEvent(new Event("click", { bubbles: true }));
     mount.querySelector('[data-action="refresh-heroes"]')?.dispatchEvent(new Event("click", { bubbles: true }));
     await flushPromises();
-    const row = mount.querySelector('li[data-template-id="1002"]') as HTMLLIElement;
-    row.scrollIntoView = vi.fn();
+    const select = mount.querySelector<HTMLSelectElement>('[data-field="template-select"]')!;
+    select.scrollIntoView = vi.fn();
     mount.querySelector('li[data-hero-id="3"]')?.dispatchEvent(new Event("click", { bubbles: true }));
     await flushPromises();
     mount
@@ -1291,7 +1291,8 @@ describe("HeroMailPanels", () => {
       ?.dispatchEvent(new Event("click", { bubbles: true }));
     await flushPromises();
     expect(sessionStorage.getItem("recruit-scroll-anchor-v1")).toBeNull();
-    expect(row.scrollIntoView).toHaveBeenCalled();
+    expect(select.value).toBe("1002");
+    expect(select.scrollIntoView).toHaveBeenCalled();
   });
 
   it("hero-goto-bag-cultivation opens bag with first consumable via callback", async () => {

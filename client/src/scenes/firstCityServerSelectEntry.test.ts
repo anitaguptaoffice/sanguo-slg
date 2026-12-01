@@ -13,5 +13,5 @@ it.each([
 ])("probe transport boundary %s", (url, allowed) => expect(permitsFirstCityV2Probe(url)).toBe(allowed));
 it("describes empty durable head without implying playability", () => {
   const knowledge = createFirstCityKnowledge(scope);
-  expect(formatFirstCityProbeStatus({ ...knowledge, head: { kind: "empty" } })).toContain("不");
+  expect(formatFirstCityProbeStatus({ ...knowledge, head: { kind: "empty" } })).toContain("尚无建城申请");
 });

@@ -151,7 +151,7 @@ describe("militaryFormat", () => {
     expect(
       formatBattleReportCoordinateTag({ location_x: 8, location_y: 9 }),
     ).toBe("坐标(8,9)");
-    expect(formatBattleReportRowSummarySansCoord({ outcome: 1 })).toBe("攻胜 · 攻:攻方 vs 守:守方");
+    expect(formatBattleReportRowSummarySansCoord({ outcome: 1 })).toBe("攻胜 · 攻:出征部队 vs 守:驻守部队");
   });
 
   it("formatBattleReportRowSummary lists outcome, sides, and coord (CLIENT-176)", () => {
@@ -165,10 +165,10 @@ describe("militaryFormat", () => {
       outcome: 1,
       created_at_ms: Date.UTC(2024, 5, 1, 10, 0, 0),
     };
-    expect(formatBattleReportListPrimaryLine(report)).toContain("#7");
-    expect(formatBattleReportListPrimaryLine(report)).toContain("守方玩家#10002");
+    expect(formatBattleReportListPrimaryLine(report)).not.toContain("#7");
+    expect(formatBattleReportListPrimaryLine(report)).toContain("领主交战");
     expect(formatBattleReportRowSummary(report)).toBe(
-      "攻胜 · 攻:演示君主 vs 守:玩家#10002 · 坐标(8,9)",
+      "攻胜 · 攻:演示君主 vs 守:驻守部队 · 坐标(8,9)",
     );
     expect(
       formatBattleReportRowSummary({
@@ -213,14 +213,14 @@ describe("militaryFormat", () => {
         defender_player_id: 10002,
         outcome: 1,
       }),
-    ).toBe("攻胜 · 战报 #7 · 守方玩家#10002");
+    ).toBe("领主交战 · 攻胜");
     expect(
       formatBattleReportOutcomeHeadline({
         report_id: 3,
         outcome: 3,
         defender_city_id: 9,
       }),
-    ).toBe("平局 · 战报 #3 · 城池#9");
+    ).toBe("城池攻防 · 平局");
   });
 
   it("filters battle reports by outcome client-side", () => {
@@ -320,7 +320,7 @@ describe("military proto encode/decode", () => {
     expect(text).toContain("目标：森林 Lv4");
     expect(text).toContain("攻方主将：刘备 Lv10 · 武 72 智 75");
     expect(text).toContain("守方守将：野地守将 Lv4 · 武 66 智 54");
-    expect(text).toContain("战利品：粮320 木560 金12 道具#2003×1");
+    expect(text).toContain("战利品：粮320 木560 金12 急工符·五刻×1");
     expect(text).toContain("主将经验 +80");
     expect(
       formatBattleReportContext({ target_name: "森林 Lv4", occupy_result: "occupied" }),

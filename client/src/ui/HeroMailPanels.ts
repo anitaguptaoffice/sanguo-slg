@@ -1737,10 +1737,9 @@ export class HeroMailPanels {
       <p class="march-form-error-sibling hidden" data-role="hero-list-form-error" role="alert"></p>
       <details class="hero-recruit-host" data-role="hero-recruit-host" open>
         <summary class="hero-recruit-host-summary">招募 / 客栈</summary>
-        <p data-role="hero-hint">在此查看麾下将领、招募新将与客栈访贤。</p>
-        <button type="button" data-action="refresh-templates">刷新招募模板</button>
-        <label>招募模板
-          <select data-field="template-select"><option value="">（先刷新模板）</option></select>
+        <button type="button" data-action="refresh-templates">刷新名册</button>
+        <label>选择将领
+          <select data-field="template-select"><option value="">请先刷新名册</option></select>
         </label>
         <p class="recruit-wallet-compare-line hidden" data-role="recruit-wallet-compare-line" aria-live="polite"></p>
         <p class="recruit-cost-preview" data-role="recruit-preview"></p>
@@ -1811,7 +1810,6 @@ export class HeroMailPanels {
         </section>
       </div>
       <div class="panel-scroll-body" data-role="hero-scroll">
-        <ul class="template-list" data-role="template-list"></ul>
         <div
           class="hero-list-toolbar panel-filter-chip-bar"
           data-role="hero-list-filter-bar"
@@ -1857,6 +1855,10 @@ export class HeroMailPanels {
         </div>
         <ul class="hero-list" data-role="hero-list"></ul>
         <div class="hero-detail" data-role="hero-detail"></div>
+        <details class="hero-template-catalog">
+          <summary>全部招募将领</summary>
+          <ul class="template-list" data-role="template-list"></ul>
+        </details>
       </div>
     `;
     return el;
@@ -2232,8 +2234,7 @@ export class HeroMailPanels {
       ul.appendChild(li);
       const opt = document.createElement("option");
       opt.value = String(t.template_cfg_id ?? 0);
-      const ownedTag = t.already_owned ? " · 已招募" : "";
-      opt.textContent = `#${t.template_cfg_id} ${t.template_name ?? ""} · 稀有${t.rarity ?? "?"}${ownedTag}`;
+      opt.textContent = primary;
       sel.appendChild(opt);
     }
     const pickId = this.selectedTemplateId || displayTemplates[0]?.template_cfg_id || 0;
@@ -3640,7 +3641,7 @@ export class HeroMailPanels {
     this.recruitLastError = null;
     syncRecruitSubmittingLine(this.heroPanel, true);
     this.syncRecruitFormInlineState(templateRow);
-    this.onStatus(`招募模板 ${tpl}…`);
+    this.onStatus(`正在招募${templateRow?.template_name || heroTemplateLabel(tpl)}…`);
     const settle = beginAssetMutation(this.gateway, current);
     try {
       const res = (await this.gateway.recruitHero(sid, tpl, {
@@ -4251,8 +4252,9 @@ export class HeroMailPanels {
     if (!current()) return;
     if (!this.recruitTemplates.length && !await this.refreshRecruitTemplates(current)) return;
     if (!current()) return;
-    if (!this.recruitTemplates.some(t => t.template_cfg_id === tplId)) {
-      this.onStatus(`招募模板 #${tplId} 当前不可用，请刷新模板列表`);
+    const template = this.recruitTemplates.find(t => t.template_cfg_id === tplId);
+    if (!template) {
+      this.onStatus("该将领当前不可招募，请刷新名册");
       return;
     }
     writeRecruitScrollAnchorSession(tplId);
@@ -4260,7 +4262,7 @@ export class HeroMailPanels {
     const host = this.heroPanel.querySelector<HTMLDetailsElement>('[data-role="hero-recruit-host"]');
     if (host) host.open = true;
     applyRecruitScrollAnchorSession(this.heroPanel);
-    this.onStatus(`招募区已预选模板 #${tplId}`);
+    this.onStatus(`已选择${template.template_name || heroTemplateLabel(tplId)}`);
   }
 
   private openRecruitItemGapBagDeepLink(btn: HTMLElement): void {

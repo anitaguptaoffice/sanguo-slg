@@ -26,7 +26,7 @@ export function parseBattleReportLocation(
 }
 
 export function formatBattleReportLocationFields(loc: BattleReportLocation): string {
-  return `location_x=${loc.x} · location_y=${loc.y}`;
+  return `战场（${loc.x}，${loc.y}）`;
 }
 
 export type BattleReportMinimapFocusApplyResult = {

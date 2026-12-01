@@ -56,8 +56,11 @@ export function scrollToRecruitTemplateRow(
 ): boolean {
   if (!panelRoot || templateCfgId <= 0) return false;
   const row = panelRoot.querySelector(`li[data-template-id="${templateCfgId}"]`);
-  if (row && typeof row.scrollIntoView === "function") {
-    row.scrollIntoView({ block: "nearest", behavior: "auto" });
+  const target = row?.closest("details:not([open])")
+    ? panelRoot.querySelector('[data-field="template-select"]')
+    : row;
+  if (target && typeof target.scrollIntoView === "function") {
+    target.scrollIntoView({ block: "nearest", behavior: "auto" });
     return true;
   }
   return false;

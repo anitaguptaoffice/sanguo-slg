@@ -22,9 +22,9 @@ describe("battleReportMinimapFocus", () => {
     expect(parseBattleReportLocation({ location_x: Number.NaN, location_y: 1 })).toBeNull();
   });
 
-  it("formatBattleReportLocationFields labels proto field names", () => {
+  it("labels battlefield coordinates for players", () => {
     expect(formatBattleReportLocationFields({ x: 8, y: 9 })).toBe(
-      "location_x=8 · location_y=9",
+      "战场（8，9）",
     );
   });
 

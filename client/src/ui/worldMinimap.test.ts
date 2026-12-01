@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { MarchSummary } from "@/net/militaryFormat";
 import { formatMarchRemainingMs } from "@/net/militaryFormat";
 import {
+  MINIMAP_COLLAPSED_CHROME_RECT,
   MINIMAP_COLLAPSED_SESSION_KEY,
   MINIMAP_LAYOUT_RECT,
   applyMinimapPan,
@@ -122,7 +123,7 @@ describe("worldMinimap", () => {
       getItem: (k: string) => store.get(k) ?? null,
       setItem: (k: string, v: string) => store.set(k, v),
     };
-    expect(readMinimapCollapsedFromSession(storage)).toBe(false);
+    expect(readMinimapCollapsedFromSession(storage)).toBe(true);
     writeMinimapCollapsedToSession(true, storage);
     expect(storage.getItem(MINIMAP_COLLAPSED_SESSION_KEY)).toBe("1");
     expect(readMinimapCollapsedFromSession(storage)).toBe(true);
@@ -159,7 +160,7 @@ describe("worldMinimap", () => {
     const centerY = MINIMAP_LAYOUT_RECT.y + MINIMAP_LAYOUT_RECT.h / 2;
     expect(layoutPointInMinimapMap(centerX, centerY, true)).toBe(false);
     expect(layoutPointInMinimapMap(centerX, centerY, false)).toBe(true);
-    expect(layoutPointInMinimapToggle(MINIMAP_LAYOUT_RECT.x + 4, MINIMAP_LAYOUT_RECT.y + 10, true)).toBe(
+    expect(layoutPointInMinimapToggle(MINIMAP_COLLAPSED_CHROME_RECT.x + 4, MINIMAP_COLLAPSED_CHROME_RECT.y + 10, true)).toBe(
       true,
     );
   });

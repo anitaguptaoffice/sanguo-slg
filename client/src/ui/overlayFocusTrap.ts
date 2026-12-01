@@ -4,7 +4,9 @@ const FOCUSABLE_SELECTOR =
 /** Visible, keyboard-focusable descendants inside an overlay root. */
 export function listOverlayFocusables(root: HTMLElement): HTMLElement[] {
   return Array.from(root.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter((el) => {
-    if (el.getAttribute("aria-hidden") === "true") return false;
+    if (el.closest('[hidden], [aria-hidden="true"]')) return false;
+    const closedDetails = el.closest("details:not([open])");
+    if (closedDetails && !closedDetails.querySelector(":scope > summary")?.contains(el)) return false;
     const style = window.getComputedStyle(el);
     return style.visibility !== "hidden" && style.display !== "none";
   });
