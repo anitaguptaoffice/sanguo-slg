@@ -3001,7 +3001,7 @@ export class MainCityScene implements Scene {
       };
       if (this.session !== session) return;
       if (res.wallet) session.wallet = mergeCityResourceWallet(session.wallet, res.wallet);
-      this.status = `书院开始研究科技 #${tid}`;
+      this.status = "书院已开始研究";
       this.renderHud();
       await this.refreshTechnics();
     } catch (error) {

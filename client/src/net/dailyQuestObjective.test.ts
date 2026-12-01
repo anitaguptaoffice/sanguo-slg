@@ -35,7 +35,7 @@ describe("dailyQuestObjective", () => {
       progress_target: 50,
     });
     expect(line).toContain("[练兵]");
-    expect(line).toContain("daily_train_1");
+    expect(line).not.toContain("daily_train_1");
     expect(line).toContain("10/50");
   });
 

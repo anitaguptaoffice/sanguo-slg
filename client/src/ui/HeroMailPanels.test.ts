@@ -2370,7 +2370,8 @@ describe("HeroMailPanels", () => {
       expect(listCaptiveHeroes).toHaveBeenCalledWith(1);
       expect(trySummonCaptive).toHaveBeenCalledWith(1, 1, 55);
       const preview = mount.querySelector('[data-role="captive-hero-preview"]');
-      expect(preview?.textContent).toContain("黄金800");
+      expect(preview?.textContent).toContain("金币 800");
+      expect(preview?.textContent).toContain("免战牌×1");
       const summonBtn = mount.querySelector('[data-action="captive-summon-confirm"]') as HTMLButtonElement;
       expect(summonBtn.disabled).toBe(false);
       summonBtn.dispatchEvent(new Event("click", { bubbles: true }));

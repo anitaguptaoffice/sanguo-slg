@@ -172,6 +172,11 @@ func (s *Server) completePreparedLedgerTxn(
 		next.State = &worldv1.FirstCityRecord_RejectedNoEffect{RejectedNoEffect: &worldv1.FirstCityRejection{Reason: reason}}
 	}
 	if err := owner.Undertx(ctx, func(call context.Context, tx pgx.Tx) error {
+		if next.GetSucceeded() != nil {
+			if err := initializeMonarch(call, tx, scope.GetServerId(), scope.GetPlayerId()); err != nil {
+				return err
+			}
+		}
 		return ledger.settleOnTx(call, tx, scope, proposal.GetCommandId(), next)
 	}); err != nil {
 		return pending, err

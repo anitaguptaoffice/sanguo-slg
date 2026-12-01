@@ -4,10 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+
+	"github.com/anitaguptaoffice/sanguo-slg/internal/content"
 )
 
-// CaptiveSummonItemCfgID is M1 stand-in for legacy jewel goods gid 30–38 subset.
-const CaptiveSummonItemCfgID = 2050
+// Existing captive records share the truce token's inventory ID.
+const CaptiveSummonItemCfgID = content.TruceTokenItemCfgID
 
 // CaptiveRecord holds per-captive metadata (legacy sys_hero_captive + mem_hero_summon).
 type CaptiveRecord struct {

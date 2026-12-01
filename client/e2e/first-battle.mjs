@@ -95,6 +95,60 @@ async function enterFirstCity(home) {
   await page.locator(".main-city-toolbar").waitFor();
 }
 
+async function inspectFirstCityPanels() {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await toolbar("toggle-shop");
+  const shelf = page.locator('[data-center-panel="shop"]');
+  const product = shelf.locator("li[data-offer-id] label").first();
+  const icon = product.locator("img");
+  await icon.waitFor();
+  await icon.evaluate(img => img.decode());
+  assert.match(await icon.getAttribute("src"), /\/items\/2001\.png$/);
+  assert(await product.getByRole("radio").isChecked());
+  assert.match(await product.innerText(), /谷袋/);
+  await shot("shop");
+  await shelf.locator(".product-panel-close").click();
+
+  await toolbar("toggle-quest");
+  const journal = page.locator('[data-center-panel="quest"]');
+  const firstQuest = journal.locator('li[data-quest-id="1001"]');
+  await firstQuest.waitFor();
+  const journalText = await journal.innerText();
+  assert.match(journalText, /官府|治所/);
+  assert.doesNotMatch(journalText, /tutorial_|建筑#|#1001|任务\s*ID/i);
+  await shot("quests");
+  await journal.locator(".product-panel-close").click();
+
+  await page.getByRole("navigation", { name: "内城建筑" }).locator('[data-slot-key="academy"]').click();
+  const technics = role("technic-select");
+  await until("the academy catalog", async () => (await technics.locator("option").count()) === 28);
+  assert.equal(await technics.locator("option:disabled").count(), 0);
+  const first = await role("technic-detail").innerText();
+  await technics.selectOption({ index: 1 });
+  assert.notEqual(await role("technic-detail").innerText(), first);
+  assert(await action("research-technic").isDisabled());
+  await shot("academy");
+  await page.locator(".building-panel:visible .product-panel-close").click();
+
+  await toolbar("toggle-hero");
+  const roster = page.locator('[data-center-panel="hero"]');
+  const monarch = roster.locator("li[data-hero-id]").first();
+  const avatar = monarch.locator('[data-role="hero-list-avatar"]');
+  await avatar.waitFor();
+  await avatar.evaluate(img => img.decode());
+  assert.match(await avatar.getAttribute("src"), /\/avatar\/9900\.png$/);
+  await monarch.click();
+  const bust = roster.locator('[data-role="hero-detail-bust"]');
+  await bust.waitFor();
+  await bust.evaluate(img => img.decode());
+  assert.match(await bust.getAttribute("src"), /\/bust\/9900\.png$/);
+  await bust.scrollIntoViewIfNeeded();
+  await shot("monarch");
+  await roster.locator(".product-panel-close").click();
+  await page.setViewportSize({ width: 1600, height: 900 });
+  step("first-city panels", { catalog: 28, shopItem: 2001, monarchTemplate: 9900 });
+}
+
 async function recruit(player) {
   await toolbar("toggle-hero");
   await field("template-select").selectOption("1035");
@@ -197,6 +251,7 @@ try {
   const player = sql("SELECT p.player_id FROM player p JOIN account a USING(account_id) WHERE p.server_id=1 AND a.login_name=:'login'", { login });
   assert(player);
   step("registered, logged in and founded first city", { player, x, y });
+  await inspectFirstCityPanels();
   const hero = await recruit(player);
   await observeCanvas();
   await openMap();

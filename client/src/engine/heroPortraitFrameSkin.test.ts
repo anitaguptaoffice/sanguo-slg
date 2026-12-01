@@ -1,5 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
+import { readFileSync } from "node:fs";
 import type { AssetLoader } from "@/engine/AssetLoader";
+import type { ArtManifestV1 } from "@/engine/artManifest";
+import { renderHotelCandidateList } from "@/net/hotelRecruitPanel";
+import { renderPersuadeTargetList } from "@/net/persuadePanel";
 import {
   HERO_DETAIL_BUST_ROLE,
   HERO_LIST_AVATAR_ROLE,
@@ -42,6 +46,42 @@ function mockAssetsForTemplate1001(): AssetLoader {
 }
 
 describe("heroPortraitFrameSkin", () => {
+  const manifest = JSON.parse(readFileSync("public/assets/art/v1/manifest.json", "utf8")) as ArtManifestV1;
+  const getArtMeta = (id: string) => manifest.assets.find(entry => entry.id === id);
+  const manifestAssets = {
+    getArtMeta,
+    getImageForAsset(id: string) {
+      const meta = getArtMeta(id);
+      const source = meta?.variants?.find(v => v.scale === 2);
+      return source && { img: { src: "/assets/art/v1/" + source.path }, meta, scale: 2 };
+    },
+  } as unknown as AssetLoader;
+
+  it.each([
+    [9900, "君主", 9900], [1001, "刘备", 1001], [0, "桓英", 0], [undefined, "桓英", 0],
+  ] as const)("renders the matching production avatar and bust for template %s", (id, name, artId) => {
+    const li = document.createElement("li"), detail = document.createElement("div");
+    mountHeroListAvatar(li, id, name, manifestAssets);
+    mountHeroDetailBust(detail, id, name, manifestAssets);
+    for (const [role, root, kind] of [[HERO_LIST_AVATAR_ROLE, li, "avatar"], [HERO_DETAIL_BUST_ROLE, detail, "bust"]] as const) {
+      const img = root.querySelector<HTMLImageElement>(`img[data-role="${role}"]`)!;
+      expect(img.getAttribute("src")).toBe(`/assets/art/v1/textures/2x/hero/${kind}/${artId}.png`);
+      expect(img.alt).toBe(name);
+      const bytes = readFileSync("public" + img.getAttribute("src"));
+      expect([bytes.readUInt32BE(16), bytes.readUInt32BE(20)]).toEqual([2 * img.width, 2 * img.height]);
+    }
+  });
+
+  it("keeps random tavern face IDs separate from named heroes' template IDs", () => {
+    const root = document.createElement("div");
+    root.innerHTML = '<ul data-role="hotel-candidate-list"></ul><ul data-role="persuade-target-list"></ul>';
+    renderHotelCandidateList(root, [{ candidate_id: 7, face_id: 1001, display_name: "桓英" }], 7, manifestAssets);
+    renderPersuadeTargetList(root, [{ npc_cfg_id: 7, template_cfg_id: 1002, display_name: "关羽", friend: 0, state: 0, hire_friend_min: 30 }], 7, manifestAssets);
+    const pictures = [...root.querySelectorAll("img")];
+    expect(pictures.map(image => image.getAttribute("src"))).toEqual(["/assets/art/v1/textures/2x/hero/avatar/0.png", "/assets/art/v1/textures/2x/hero/avatar/1002.png"]);
+    expect(root.textContent).not.toContain("脸1001");
+  });
+
   it("mounts list avatar before row body when meta and image exist", () => {
     const li = document.createElement("li");
     li.setAttribute("data-hero-id", "3");

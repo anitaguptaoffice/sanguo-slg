@@ -17,14 +17,21 @@ export function isHeroPortraitArtSkinOff(root: Element | null | undefined): bool
   return root.dataset.artSkin === "off" || root.closest("[data-art-skin='off']") != null;
 }
 
-function portraitAltName(templateCfgId: number, displayName?: string): string {
-  const trimmed = displayName?.trim();
-  return trimmed || heroTemplateLabel(templateCfgId) || `将领模板${templateCfgId}`;
+function portraitAltName(templateCfgId: number | undefined, displayName?: string): string {
+  return displayName?.trim() || (templateCfgId ? heroTemplateLabel(templateCfgId) : "客将");
 }
 
-function resolvePortraitPack(assets: AssetLoader | undefined, assetId: string) {
-  if (!assets?.getArtMeta(assetId)) return undefined;
-  return assets.getImageForAsset(assetId);
+function resolvePortraitPack(assets: AssetLoader | undefined, templateCfgId: number | undefined, assetId: (id: number) => string) {
+  if (!assets) return;
+  // The server uses template zero for recruited tavern guests. Unavailable individual art uses that same portrait.
+  for (const id of templateCfgId ? [templateCfgId, 0] : [0]) {
+    const key = assetId(id);
+    const meta = assets.getArtMeta(key);
+    if (meta?.display_size) {
+      const pack = assets.getImageForAsset(key);
+      if (pack) return { ...pack, meta };
+    }
+  }
 }
 
 export function mountHeroListAvatar(
@@ -35,11 +42,10 @@ export function mountHeroListAvatar(
   panelRoot?: HTMLElement | null,
 ): void {
   li.querySelector(`[data-role="${HERO_LIST_AVATAR_ROLE}"]`)?.remove();
-  if (!templateCfgId || isHeroPortraitArtSkinOff(panelRoot ?? li)) return;
-  const assetId = heroAvatarAssetId(templateCfgId);
-  const pack = resolvePortraitPack(assets, assetId);
-  const meta = assets?.getArtMeta(assetId);
-  if (!pack || !meta?.display_size) return;
+  if (isHeroPortraitArtSkinOff(panelRoot ?? li)) return;
+  const pack = resolvePortraitPack(assets, templateCfgId, heroAvatarAssetId);
+  if (!pack) return;
+  const { meta } = pack;
 
   const img = document.createElement("img");
   img.dataset.role = HERO_LIST_AVATAR_ROLE;
@@ -63,11 +69,10 @@ export function mountHeroDetailBust(
   panelRoot?: HTMLElement | null,
 ): void {
   detailEl.querySelector(`[data-role="${HERO_DETAIL_BUST_ROLE}"]`)?.remove();
-  if (!templateCfgId || isHeroPortraitArtSkinOff(panelRoot ?? detailEl)) return;
-  const assetId = heroBustAssetId(templateCfgId);
-  const pack = resolvePortraitPack(assets, assetId);
-  const meta = assets?.getArtMeta(assetId);
-  if (!pack || !meta?.display_size) return;
+  if (isHeroPortraitArtSkinOff(panelRoot ?? detailEl)) return;
+  const pack = resolvePortraitPack(assets, templateCfgId, heroBustAssetId);
+  if (!pack) return;
+  const { meta } = pack;
 
   const img = document.createElement("img");
   img.dataset.role = HERO_DETAIL_BUST_ROLE;

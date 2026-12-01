@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { expectArtPngPair } from "../../qa/artManifestAssertions";
 import type { ArtManifestV1 } from "@/engine/artManifest";
 import {
   ART_WORLD_MINIMAP_010_ASSET_IDS,
@@ -24,15 +25,12 @@ function loadManifest(): ArtManifestV1 {
 }
 
 describe("ART-WORLD-MINIMAP-010 manifest mount", () => {
-  it("lists two sprite asset ids (295 non-item manifest entries)", () => {
+  it("ships both PNG scales for the minimap destination marker and legend", () => {
     const manifest = loadManifest();
     expect(ART_WORLD_MINIMAP_010_ASSET_IDS).toHaveLength(2);
-    expect(manifest.assets.filter((asset) => !asset.id.startsWith("item.icon."))).toHaveLength(295);
     for (const id of ART_WORLD_MINIMAP_010_ASSET_IDS) {
-      const meta = manifest.assets.find((a) => a.id === id);
-      expect(meta).toBeTruthy();
-      expect(meta?.kind).toBe("sprite");
-      expect(meta?.variants).toHaveLength(2);
+      const meta = expectArtPngPair(manifest, dirname(manifestPath), id);
+      expect(meta.kind).toBe("sprite");
     }
   });
 

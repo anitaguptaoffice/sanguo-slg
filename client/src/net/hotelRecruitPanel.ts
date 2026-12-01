@@ -1,3 +1,5 @@
+import type { AssetLoader } from "@/engine/AssetLoader";
+import { mountHeroListAvatar } from "@/engine/heroPortraitFrameSkin";
 import type { ResourceWallet } from "@/net/bootstrapSession";
 import type { BagStack } from "@/net/bagState";
 import {
@@ -84,8 +86,9 @@ export function renderHotelCandidateList(
   panelRoot: ParentNode | null | undefined,
   candidates: HotelRecruitCandidate[],
   selectedId: number,
+  assets?: AssetLoader,
 ): void {
-  const ul = panelRoot?.querySelector(`[data-role="${HOTEL_CANDIDATE_LIST_ROLE}"]`);
+  const ul = panelRoot?.querySelector<HTMLElement>(`[data-role="${HOTEL_CANDIDATE_LIST_ROLE}"]`);
   if (!ul) return;
   ul.innerHTML = "";
   if (!candidates.length) {
@@ -100,10 +103,6 @@ export function renderHotelCandidateList(
     li.className = "hotel-candidate-row";
     li.dataset.candidateId = String(c.candidate_id);
     if (c.candidate_id === selectedId) li.classList.add("hotel-candidate-selected");
-    const face = document.createElement("span");
-    face.className = "hotel-candidate-face";
-    face.setAttribute("aria-hidden", "true");
-    face.textContent = c.face_id != null && c.face_id > 0 ? `脸${c.face_id}` : "将";
     const body = document.createElement("span");
     body.className = "hotel-candidate-body";
     const name = document.createElement("span");
@@ -113,7 +112,8 @@ export function renderHotelCandidateList(
     sub.className = "hotel-candidate-sub";
     sub.textContent = formatHotelCandidateStats(c);
     body.append(name, sub);
-    li.append(face, body);
+    li.append(body);
+    mountHeroListAvatar(li, 0, c.display_name, assets, ul);
     ul.appendChild(li);
   }
 }

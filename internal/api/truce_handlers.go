@@ -5,6 +5,7 @@ import (
 	"time"
 
 	worldv1 "github.com/anitaguptaoffice/sanguo-slg/internal/api/pb/sanguo/world/v1"
+	"github.com/anitaguptaoffice/sanguo-slg/internal/content"
 	commonv1 "github.com/anitaguptaoffice/sanguo-slg/internal/platform/gateway/pb/sanguo/common/v1"
 	"github.com/jackc/pgx/v5"
 )
@@ -24,7 +25,7 @@ func (s *Server) handleUseTruceToken(ctx context.Context, pkt *commonv1.ClientPa
 	var until time.Time
 	err := pgx.BeginFunc(ctx, s.PlayersPool(), func(tx pgx.Tx) error {
 		tag, err := tx.Exec(ctx, `UPDATE player_item SET quantity=quantity-1 WHERE server_id=$1 AND player_id=$2
-			AND item_cfg_id=2050 AND quantity>0`, pc.ServerID, pc.PlayerID)
+			AND item_cfg_id=$3 AND quantity>0`, pc.ServerID, pc.PlayerID, content.TruceTokenItemCfgID)
 		if err != nil {
 			return err
 		}

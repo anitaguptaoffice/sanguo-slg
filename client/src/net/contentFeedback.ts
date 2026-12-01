@@ -64,20 +64,15 @@ export function formatUseConsumableEffectSummary(
   return `${name}：${parts.join(" · ")}`;
 }
 
-/** 商城货架行文案（限购/售罄与 CLIENT-010 一致）。 */
+export function formatShopOfferAvailability(o: ShopOfferRow): string {
+  const limit = o.purchase_limit != null ? `限购 ${o.purchased_count ?? 0}/${o.purchase_limit}`
+    : o.purchased_count ? `已购 ${o.purchased_count}` : "";
+  return [o.sold_out ? "售罄" : "", limit].filter(Boolean).join(" · ");
+}
+
 export function formatShopOfferListLine(o: ShopOfferRow, priceText: string): string {
-  const limitHint =
-    o.purchase_limit != null
-      ? ` · 限购 ${o.purchased_count ?? 0}/${o.purchase_limit}`
-      : o.purchased_count != null && o.purchased_count > 0
-        ? ` · 已购 ${o.purchased_count}`
-        : "";
-  const sold = o.sold_out ? " · 售罄" : "";
-  return (
-    `${o.shelf_name ? o.shelf_name + " · " : ""}${itemLabel(o.item_cfg_id, "商品")}×${o.quantity_per_purchase ?? 1} · ${priceText}` +
-    sold +
-    limitHint
-  );
+  const item = `${itemLabel(o.item_cfg_id, "商品")}×${o.quantity_per_purchase ?? 1}`;
+  return [o.shelf_name, item, priceText, formatShopOfferAvailability(o)].filter(Boolean).join(" · ");
 }
 
 /** 购买成功：行内「已购 +N」与 wallet_after（与顶栏 HUD 同格式）对照。 */

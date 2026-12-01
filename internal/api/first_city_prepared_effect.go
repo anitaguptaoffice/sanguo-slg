@@ -131,6 +131,11 @@ func (s *Server) createFirstCityViaPreparedCity(ctx context.Context, pc PlayerCo
 		}
 		return 0, err
 	}
+	if err := owner.Undertx(txCtx, func(call context.Context, tx pgx.Tx) error {
+		return initializeMonarch(call, tx, pc.ServerID, pc.PlayerID)
+	}); err != nil {
+		return 0, err
+	}
 	if err := owner.Commit(txCtx); err != nil {
 		return 0, err
 	}

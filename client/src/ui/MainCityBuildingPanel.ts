@@ -7,7 +7,7 @@ import {
 } from "@/net/buildSubmitFeedback";
 import { buildingBySlot } from "@/net/hudFormat";
 import { formatBuildUpgradeCostLine } from "@/net/buildUpgradeCostLine";
-import { previewUpgradeCost } from "@/net/previewUpgradeCost";
+import { formatUpgradeDurationSec, previewUpgradeCost } from "@/net/previewUpgradeCost";
 import { buildUpgradePrerequisiteHint } from "@/net/buildUpgradePrerequisite";
 import {
   applyPanelStateChrome,
@@ -17,6 +17,14 @@ import {
 import { createCenterPanelFocusTrap, type CenterPanelFocusTrap } from "@/ui/centerPanelFocusTrap";
 import { resetCenterPanelViewportScroll } from "@/ui/contentPanelScroll";
 import { wireProductPanelChrome } from "@/ui/panelChromeHeader";
+import { technics as technicCatalog } from "../../../spec/data/generated/cfg_technic.json";
+
+const TECHNIC_BONUS_LABELS: Record<string, string> = {
+  food_pct: "粮食产量", wood_pct: "木材产量", stone_pct: "石料产量", iron_pct: "铁锭产量",
+  storage_pct: "仓储容量", build_speed_pct: "建造速度", march_speed_pct: "行军速度",
+  attack_pct: "攻击", defense_pct: "防御", heal_pct: "治疗", recruit_speed_pct: "募兵速度",
+  command_add: "统率", tax_pct: "税收", morale_add: "民心", scout_pct: "侦察", research_speed_pct: "研究速度",
+};
 
 export type MainCityBuildingPanelReskin = (root: HTMLElement) => void;
 
@@ -376,7 +384,7 @@ export class MainCityBuildingPanel {
           <h4>书院科技</h4>
           <p data-role="technic-status"></p>
           <label>科技 <select data-role="technic-select"></select></label>
-          <p data-role="technic-detail"></p>
+          <p data-role="technic-detail" aria-live="polite"></p>
           <button type="button" data-action="research-technic">开始研究</button>
         </div>
       </div>
@@ -386,6 +394,7 @@ export class MainCityBuildingPanel {
     wireProductPanelChrome(this.panel);
     this.panel.addEventListener("input", () => this.updateCampaignFormationState());
     this.panel.addEventListener("change", () => this.updateCampaignFormationState());
+    this.panel.querySelector('[data-role="technic-select"]')?.addEventListener("change", () => this.renderTechnics());
     this.resetCampaignFormation();
     this.focusTrap = createCenterPanelFocusTrap(this.panel, () => this.close());
     this.reskin?.(this.panel);
@@ -1179,30 +1188,52 @@ export class MainCityBuildingPanel {
     const button = section.querySelector<HTMLButtonElement>('[data-action="research-technic"]');
     if (!select || !detail || !status || !button) return;
     if (this.researchJob?.finish_at_ms) {
-      status.textContent = `研究中：科技 #${this.researchJob.tid} → Lv${this.researchJob.target}，${new Date(this.researchJob.finish_at_ms).toLocaleTimeString()} 完成`;
-      button.disabled = true;
+      const name = this.technics.find(row => row.tid === this.researchJob?.tid)?.name ?? "科技";
+      status.textContent = `研究中：${name} · ${this.researchJob.target} 级，${new Date(Number(this.researchJob.finish_at_ms)).toLocaleTimeString()} 完成`;
     } else {
       status.textContent = "书院空闲";
-      button.disabled = false;
     }
     const prev = Number(select.value);
     select.innerHTML = "";
     for (const t of this.technics) {
       const option = document.createElement("option");
       option.value = String(t.tid ?? 0);
-      option.textContent = `${t.name ?? "科技"} Lv${t.level ?? 0}/${t.max_level ?? 0}`;
-      option.disabled = !t.can_research;
+      option.textContent = `${t.name ?? "科技"} · ${t.level ?? 0}/${t.max_level ?? 0} 级`;
       select.appendChild(option);
     }
     if (prev && this.technics.some((t) => t.tid === prev)) select.value = String(prev);
     const sel = this.technics.find((t) => t.tid === Number(select.value)) ?? this.technics[0];
-    if (sel) {
-      const c = sel.next_cost ?? {};
-      detail.textContent = sel.can_research
-        ? `下一级：粮${c.food ?? 0} 木${c.wood ?? 0} 石${c.stone ?? 0} 铁${c.iron ?? 0} · ${sel.next_time_sec ?? 0}s · 需书院 Lv${sel.academy_level ?? 0}`
-        : sel.reason ?? "不可研究";
-      button.disabled = button.disabled || !sel.can_research;
+    button.disabled = Boolean(this.researchJob?.finish_at_ms) || !sel?.can_research;
+    if (!sel) {
+      detail.textContent = "暂无科技资料";
+      return;
     }
+    const terms: string[] = [];
+    const config = technicCatalog.find(row => row.tid === sel.tid);
+    const next = config?.levels.find(row => row.level === (sel.level ?? 0) + 1);
+    if (next) {
+      const bonus = Object.entries(next.bonus).filter(([key]) => TECHNIC_BONUS_LABELS[key])
+        .map(([key, value]) => `${TECHNIC_BONUS_LABELS[key]} +${value}${key.endsWith("_pct") ? "%" : ""}`);
+      if (bonus.length) terms.push(`下一级效果：${bonus.join("、")}`);
+    }
+    if (sel.next_cost) {
+      const c = sel.next_cost;
+      terms.push(`升至 ${(sel.level ?? 0) + 1} 级：粮 ${c.food ?? 0} · 木 ${c.wood ?? 0} · 石 ${c.stone ?? 0} · 铁 ${c.iron ?? 0}`);
+      if (sel.next_time_sec) terms.push(`耗时 ${formatUpgradeDurationSec(Number(sel.next_time_sec))}`);
+      const wallet = this.getSession()?.wallet;
+      const resources = ["food", "wood", "stone", "iron"] as const;
+      if (wallet && resources.some(key => Number(wallet[key] ?? 0) < Number(c[key] ?? 0))) {
+        button.disabled = true;
+        terms.push("当前资源不足");
+      }
+    }
+    if (sel.reason) terms.push(sel.reason.replace(/Lv(\d+)/g, "$1 级"));
+    else if (sel.academy_level) terms.push(`需书院 ${sel.academy_level} 级`);
+    for (const prerequisite of config?.prereqs ?? []) {
+      const required = this.technics.find(row => row.tid === prerequisite.tid);
+      if (required) terms.push(`前置：${required.name} ${prerequisite.level} 级（当前 ${required.level ?? 0} 级）`);
+    }
+    detail.textContent = terms.join("\n");
   }
 
   private onClick(ev: Event): void {

@@ -132,8 +132,8 @@ func (s *Server) initializeDurableCity(ctx context.Context, tx pgx.Tx, playerID,
 func initializeMonarch(ctx context.Context, tx pgx.Tx, serverID int32, playerID int64) error {
 	var ready bool
 	if err := tx.QueryRow(ctx, `SELECT to_regclass('player_hero_id_seq') IS NOT NULL
-		AND EXISTS (SELECT 1 FROM pg_catalog.pg_attribute a JOIN pg_catalog.pg_class c ON c.oid=a.attrelid
-			WHERE c.relname='player_hero' AND a.attname='is_monarch' AND a.attnum>0 AND NOT a.attisdropped)`).Scan(&ready); err != nil {
+		AND EXISTS (SELECT 1 FROM pg_catalog.pg_attribute
+			WHERE attrelid=to_regclass('player_hero') AND attname='is_monarch' AND attnum>0 AND NOT attisdropped)`).Scan(&ready); err != nil {
 		return err
 	}
 	if !ready {
@@ -148,7 +148,8 @@ func initializeMonarch(ctx context.Context, tx pgx.Tx, serverID int32, playerID 
 		 1,now(),true
 		FROM player p LEFT JOIN cfg_hero_template t ON t.template_cfg_id=9900
 		WHERE p.server_id=$1 AND p.player_id=$2
-		AND NOT EXISTS (SELECT 1 FROM player_hero h WHERE h.server_id=$1 AND h.player_id=$2 AND h.is_monarch)`,
+		AND NOT EXISTS (SELECT 1 FROM player_hero h WHERE h.server_id=$1 AND h.player_id=$2 AND h.is_monarch)
+		ON CONFLICT (server_id, player_id) WHERE is_monarch DO NOTHING`,
 		serverID, playerID)
 	return err
 }

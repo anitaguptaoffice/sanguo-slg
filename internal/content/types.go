@@ -1,5 +1,8 @@
 package content
 
+// TruceTokenItemCfgID is the inventory identity assigned by m4_053_truce_token.sql.
+const TruceTokenItemCfgID = 2050
+
 // ItemType values align with spec/data/MAPPING.md (cfg_item.item_type).
 const (
 	ItemTypeResourcePack ItemType = 1

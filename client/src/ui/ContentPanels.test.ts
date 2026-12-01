@@ -185,8 +185,8 @@ describe("ContentPanels shop afford inline (CLIENT-154)", () => {
     const buy = mount.querySelector('button[data-action="buy-offer"]') as HTMLButtonElement;
     expect(buy.disabled).toBe(true);
     const row = mount.querySelector(".shop-list li");
-    expect(row?.textContent).toContain("缺少：");
-    expect(row?.querySelector(".shop-price-vs-wallet")?.textContent).toMatch(/现价/);
+    expect(row?.querySelector(".shop-offer-price")?.textContent).toMatch(/币100/);
+    expect(row?.querySelector("input:checked")).toBeTruthy();
   });
 });
 
@@ -389,7 +389,7 @@ describe("ContentPanels panel return highlight and shop afford inline (CLIENT-25
     });
   });
 
-  it("shows shop-offer-afford-inline when wallet is insufficient", async () => {
+  it("shows the shortfall at checkout when wallet is insufficient", async () => {
     sessionStorage.removeItem("panel-return-source-v1");
     const mount = document.createElement("div");
     const listShopShelf = vi.fn().mockResolvedValue({
@@ -417,7 +417,7 @@ describe("ContentPanels panel return highlight and shop afford inline (CLIENT-25
     panels.attach();
     panels.toggleShop();
     await vi.waitFor(() => {
-      const afford = mount.querySelector(".shop-offer-afford-inline");
+      const afford = mount.querySelector('[data-role="shop-wallet-gap"]');
       expect(afford?.textContent).toContain("缺少");
       expect(afford?.textContent).toContain("币 95");
     });
@@ -425,7 +425,7 @@ describe("ContentPanels panel return highlight and shop afford inline (CLIENT-25
 });
 
 describe("ContentPanels bag inline state and shop wallet gap (CLIENT-194)", () => {
-  it("shows bag-row-inline-state on selected stack and shop-price-wallet-gap on offers", async () => {
+  it("shows the bag stack quantity and shop price beside its selectable product", async () => {
     sessionStorage.removeItem("bag-category-tab-v1");
     const mount = document.createElement("div");
     const session = baseSession();
@@ -467,9 +467,8 @@ describe("ContentPanels bag inline state and shop wallet gap (CLIENT-194)", () =
     );
     panels.toggleShop();
     await vi.waitFor(() => expect(listShopShelf).toHaveBeenCalled());
-    const gap = mount.querySelector(".shop-price-wallet-gap");
-    expect(gap?.textContent).toBe("币 标价10/余额5/缺5");
-    expect(mount.querySelector(".shop-price-vs-wallet")?.textContent).toMatch(/现价/);
+    expect(mount.querySelector(".shop-offer-price")?.textContent).toBe("币10");
+    expect(mount.querySelector('[data-role="shop-wallet-gap"]')?.textContent).toContain("币 5");
     expect(mount.querySelector('[data-role="shop-tab-currency-sweep"]')?.textContent).toMatch(
       /本类余额/,
     );

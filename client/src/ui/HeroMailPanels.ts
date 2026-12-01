@@ -1065,7 +1065,7 @@ export class HeroMailPanels {
     const state = this.hotelContext();
     const { wallet, bag } = this.sessionEconomy();
     syncHotelRecruitMeta(this.heroPanel, this.hotelMeta);
-    renderHotelCandidateList(this.heroPanel, this.hotelCandidates, this.selectedHotelCandidateId);
+    renderHotelCandidateList(this.heroPanel, this.hotelCandidates, this.selectedHotelCandidateId, this.assets);
     syncHotelRecruitPreview(this.heroPanel, this.selectedHotelCandidate(), wallet, formatHotelRefreshItemHint(bag));
     const afford = canAffordHotelCandidate(this.selectedHotelCandidate(), wallet, this.hotelMeta);
     syncHotelListRefreshButton(this.heroPanel, state.busy === "list");
@@ -1445,7 +1445,7 @@ export class HeroMailPanels {
     const state = this.persuadeContext();
     const { wallet, bag } = this.sessionEconomy();
     syncPersuadeMeta(this.heroPanel, this.persuadeTargets.length);
-    renderPersuadeTargetList(this.heroPanel, this.persuadeTargets, this.selectedPersuadeNpcId);
+    renderPersuadeTargetList(this.heroPanel, this.persuadeTargets, this.selectedPersuadeNpcId, this.assets);
     this.syncCaptureDisclosure("persuade-section", this.selectedPersuadeTarget()?.display_name);
     syncPersuadePreview(this.heroPanel, this.selectedPersuadeTarget(), wallet, bag);
     syncPersuadeListRefreshButton(this.heroPanel, state.list || state.primary);
@@ -2070,7 +2070,7 @@ export class HeroMailPanels {
         body.appendChild(loyaltySubline);
         body.appendChild(secondarySpan);
         li.appendChild(body);
-        mountHeroListAvatar(li, h.template_cfg_id, heroTemplateLabel(h.template_cfg_id), this.assets, this.heroPanel);
+        mountHeroListAvatar(li, h.template_cfg_id, rowSource.template_name, this.assets, this.heroPanel);
         if (h.template_cfg_id) {
           li.dataset.templateCfgId = String(h.template_cfg_id);
         }
@@ -2144,7 +2144,7 @@ export class HeroMailPanels {
         if (!synced) detailEl.innerHTML = markup;
         this.detailRefreshCache = { root: detailEl, detail: this.heroDetail, key };
         this.ensureHeroLargessCooldownTimer();
-        if (!synced) mountHeroDetailBust(
+        if (!synced && this.heroDetail) mountHeroDetailBust(
           detailEl,
           this.heroDetail?.template_cfg_id,
           this.heroDetail?.template_name || heroTemplateLabel(this.heroDetail?.template_cfg_id),

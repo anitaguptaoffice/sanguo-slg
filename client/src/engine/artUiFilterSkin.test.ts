@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it, vi } from "vitest";
+import { expectArtPngPair } from "../../qa/artManifestAssertions";
 import type { AssetLoader } from "@/engine/AssetLoader";
 import type { ArtManifestV1 } from "@/engine/artManifest";
 import {
@@ -63,12 +64,12 @@ function mockAssets(): AssetLoader {
 }
 
 describe("ART-UI-FILTER-008 manifest mount", () => {
-  it("lists nine asset ids (295 non-item manifest entries)", () => {
+  it("ships matching PNG pairs for the nine filter chip, list row and badge states", () => {
     const manifest = loadManifest();
     expect(ART_UI_FILTER_008_ASSET_IDS).toHaveLength(9);
-    expect(manifest.assets.filter((asset) => !asset.id.startsWith("item.icon."))).toHaveLength(295);
     for (const id of ART_UI_FILTER_008_ASSET_IDS) {
-      expect(manifest.assets.some((a) => a.id === id)).toBe(true);
+      const meta = expectArtPngPair(manifest, dirname(manifestPath), id);
+      expect(meta.kind).toBe(id.startsWith("ui.list.row.") ? "nine_slice" : "sprite");
     }
   });
 
