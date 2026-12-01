@@ -126,6 +126,54 @@ describe("WorldMapScene", () => {
     });
   });
 
+  it("animates both legs and removes a returned army while the camera stays still", async () => {
+    const depart = 100_000;
+    vi.useFakeTimers({ now: depart });
+    let frame: FrameRequestCallback | undefined;
+    vi.stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback) => { frame = cb; return 1; });
+    const line = {
+      march_id: 5, owner_player_id: 7, from_x: 60, from_y: 60, to_x: 66, to_y: 60,
+      phase: 2, depart_at_ms: depart, arrive_at_ms: depart + 4000,
+    };
+    const returning = {
+      ...line, phase: 4, return_start_at_ms: line.arrive_at_ms, return_start_progress: 1,
+      return_finish_at_ms: depart + 6000,
+    };
+    gateway.getWorldViewport.mockImplementation(async () => {
+      let marches = [line];
+      if (Date.now() >= returning.return_finish_at_ms) marches = [];
+      else if (Date.now() >= line.arrive_at_ms) marches = [returning];
+      return { tiles: [], marches, provinces: [] };
+    });
+    const fillText = vi.mocked(ctx.fillText as CanvasRenderingContext2D["fillText"]);
+    const markerX = () => {
+      fillText.mockClear();
+      frame!(0);
+      const [eta, x, y] = fillText.mock.calls.find(([label]) => /^\d+:\d{2}$/.test(label))!;
+      const width = eta.length * 7 + 8;
+      expect(ctx.lineTo).toHaveBeenCalledWith(x, y - 27);
+      expect(ctx.fillRect).toHaveBeenCalledWith(x - width / 2, y - 13, width, 17);
+      return x;
+    };
+    try {
+      scene.open(60, 60);
+      await vi.advanceTimersByTimeAsync(1000);
+      const leaving = markerX();
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(markerX()).toBeGreaterThan(leaving);
+      await vi.advanceTimersByTimeAsync(1000);
+      const turnaround = markerX();
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(markerX()).toBeLessThan(turnaround);
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(parent.querySelector('[data-role="world-map-status"]')?.textContent).toContain("行军 0 条");
+      expect(gateway.getWorldViewport).toHaveBeenCalledTimes(3);
+    } finally {
+      scene.close();
+      vi.useRealTimers();
+    }
+  });
+
   it("selects a tile, shows its detail and pre-fills the march target", async () => {
     scene.open(60, 60);
     const canvas = parent.querySelector("canvas") as HTMLCanvasElement;

@@ -39,9 +39,15 @@ message WorldMarchLine {
   int32 from_y = 3;
   int32 to_x = 4;
   int32 to_y = 5;
+  // 与 military.v1.MarchPhase 一致：2=去程，4=返程。坐标始终为原始去程方向。
   int32 phase = 6;
   int64 arrive_at_ms = 7;
   int64 owner_player_id = 8;
+  int64 depart_at_ms = 9;
+  int64 return_finish_at_ms = 10;
+  int64 return_start_at_ms = 11;
+  // 折返点占原始去程的比例，范围 0..1。正常到达目标后返程为 1。
+  optional double return_start_progress = 12;
 }
 
 // 州郡中心：供大地图"州郡跳转"使用。

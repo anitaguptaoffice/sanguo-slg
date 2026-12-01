@@ -1,4 +1,5 @@
-/** 世界大地图行军路径插值（纯函数，供 WorldMapScene 与单测）。 */
+import { MARCH_PHASE_ARRIVED, MARCH_PHASE_MARCHING, MARCH_PHASE_RETURNING } from "@/net/marchArrival";
+import { marchEtaDeadline } from "@/net/militaryFormat";
 
 export type WorldMapMarchDrawInput = {
   from_x: number;
@@ -9,124 +10,56 @@ export type WorldMapMarchDrawInput = {
   depart_at_ms?: number;
   arrive_at_ms?: number;
   return_finish_at_ms?: number;
+  return_start_at_ms?: number;
+  return_start_progress?: number;
 };
 
-export const DEFAULT_MARCH_DURATION_MS = 15 * 60_000;
-
-export type MarchTimeline = {
-  fromX: number;
-  fromY: number;
-  toX: number;
-  toY: number;
-  startMs: number;
-  endMs: number;
-  moving: boolean;
-  remainingSec: number | null;
-};
-
-function clamp01(n: number): number {
-  if (n <= 0) return 0;
-  if (n >= 1) return 1;
-  return n;
-}
-
-/** 按 phase 与到达/返程时间解析当前路段与进度窗口。 */
-export function resolveMarchTimeline(march: WorldMapMarchDrawInput, nowMs: number): MarchTimeline {
-  const phase = march.phase ?? 0;
-  const fromX = march.from_x;
-  const fromY = march.from_y;
-  const toX = march.to_x;
-  const toY = march.to_y;
-  const arrive = march.arrive_at_ms ?? 0;
-  const depart = march.depart_at_ms;
-  const returnFinish = march.return_finish_at_ms ?? 0;
-
-  if (phase === 1 || phase === 5) {
-    return {
-      fromX,
-      fromY,
-      toX: fromX,
-      toY: fromY,
-      startMs: nowMs,
-      endMs: nowMs,
-      moving: false,
-      remainingSec: null,
-    };
+export function marchInterpolatedTile(march: WorldMapMarchDrawInput, nowMs: number) {
+  const returning = march.phase === MARCH_PHASE_RETURNING;
+  const travelling = returning || march.phase === MARCH_PHASE_MARCHING;
+  const startMs = returning ? march.return_start_at_ms : march.depart_at_ms;
+  const endMs = marchEtaDeadline(march);
+  const remainingSec = travelling && endMs && endMs > nowMs ? Math.ceil((endMs - nowMs) / 1000) : null;
+  let progress = 0;
+  if (travelling && endMs && endMs <= nowMs) {
+    progress = 1;
+  } else if (travelling && startMs && endMs && endMs > startMs) {
+    progress = Math.max(0, Math.min(1, (nowMs - startMs) / (endMs - startMs)));
   }
-  if (phase === 3) {
-    return {
-      fromX: toX,
-      fromY: toY,
-      toX,
-      toY,
-      startMs: nowMs,
-      endMs: nowMs,
-      moving: false,
-      remainingSec: null,
-    };
-  }
-  if (phase === 4 && arrive > 0 && returnFinish > arrive) {
-    const moving = nowMs < returnFinish;
-    const progress = moving ? clamp01((nowMs - arrive) / (returnFinish - arrive)) : 1;
-    return {
-      fromX: toX,
-      fromY: toY,
-      toX: fromX,
-      toY: fromY,
-      startMs: arrive,
-      endMs: returnFinish,
-      moving,
-      remainingSec: moving ? Math.max(0, Math.ceil((returnFinish - nowMs) / 1000)) : null,
-    };
-  }
-  // phase 2 / 0 / 未知：去程
-  const endMs = arrive > 0 ? arrive : nowMs + DEFAULT_MARCH_DURATION_MS;
-  let startMs =
-    depart == null || depart >= endMs ? endMs - DEFAULT_MARCH_DURATION_MS : depart;
-  const moving = phase === 2 || (arrive > nowMs && phase !== 3 && phase !== 5);
-  const progress =
-    endMs > startMs ? clamp01((nowMs - startMs) / (endMs - startMs)) : phase === 2 ? 0.35 : 1;
-  const activeMove = moving && progress < 1;
+
+  // The server keeps the original destination even when an army turns back short of it.
+  const turnFraction = Math.max(0, Math.min(1, march.return_start_progress ?? 1));
+  const dx = march.to_x - march.from_x;
+  const dy = march.to_y - march.from_y;
+  const fromX = returning ? march.from_x + dx * turnFraction : march.from_x;
+  const fromY = returning ? march.from_y + dy * turnFraction : march.from_y;
+  const toX = returning ? march.from_x : march.to_x;
+  const toY = returning ? march.from_y : march.to_y;
+  if (march.phase === MARCH_PHASE_ARRIVED) progress = 1;
   return {
-    fromX,
-    fromY,
-    toX,
-    toY,
-    startMs,
-    endMs,
-    moving: activeMove,
-    remainingSec: activeMove ? Math.max(0, Math.ceil((endMs - nowMs) / 1000)) : null,
+    fromX, fromY, toX, toY,
+    x: fromX + (toX - fromX) * progress,
+    y: fromY + (toY - fromY) * progress,
+    remainingSec,
   };
 }
 
-export function marchPathProgress01(march: WorldMapMarchDrawInput, nowMs: number): number {
-  const t = resolveMarchTimeline(march, nowMs);
-  if (!t.moving && t.startMs === t.endMs) {
-    if ((march.phase ?? 0) === 3) return 1;
-    if ((march.phase ?? 0) === 1 || (march.phase ?? 0) === 5) return 0;
-    return (march.phase ?? 0) === 4 ? 1 : 0;
+/** Refresh the viewport when the next army changes leg, or earlier to pick up recalls and speedups. */
+export function nextMarchRefreshDelay(marches: WorldMapMarchDrawInput[], nowMs: number): number | null {
+  let delay: number | null = null;
+  for (const march of marches) {
+    if (march.phase !== MARCH_PHASE_MARCHING && march.phase !== MARCH_PHASE_RETURNING) continue;
+    const deadline = marchEtaDeadline(march);
+    if (!deadline) continue;
+    const untilTransition = Math.max(1000, Math.min(15000, deadline - nowMs));
+    delay = Math.min(delay ?? untilTransition, untilTransition);
   }
-  if (t.endMs <= t.startMs) return 0;
-  return clamp01((nowMs - t.startMs) / (t.endMs - t.startMs));
+  return delay;
 }
 
-export function marchInterpolatedTile(
-  march: WorldMapMarchDrawInput,
-  nowMs: number,
-): { x: number; y: number; progress: number; remainingSec: number | null; moving: boolean } {
-  const t = resolveMarchTimeline(march, nowMs);
-  const progress = marchPathProgress01(march, nowMs);
-  const x = t.fromX + (t.toX - t.fromX) * progress;
-  const y = t.fromY + (t.toY - t.fromY) * progress;
-  return { x, y, progress, remainingSec: t.remainingSec, moving: t.moving };
-}
-
-/** 地图上是否仍有需逐帧刷新的行进中路线。 */
 export function worldMapMarchNeedsAnimation(marches: WorldMapMarchDrawInput[], nowMs: number): boolean {
-  return marches.some((m) => {
-    const p = m.phase ?? 0;
-    if (p !== 2 && p !== 4) return false;
-    const t = resolveMarchTimeline(m, nowMs);
-    return t.moving;
-  });
+  return marches.some(march =>
+    (march.phase === MARCH_PHASE_MARCHING || march.phase === MARCH_PHASE_RETURNING) &&
+    (marchEtaDeadline(march) ?? 0) > nowMs,
+  );
 }

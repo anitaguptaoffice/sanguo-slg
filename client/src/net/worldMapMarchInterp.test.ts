@@ -1,62 +1,77 @@
 import { describe, expect, it } from "vitest";
 import {
-  DEFAULT_MARCH_DURATION_MS,
   marchInterpolatedTile,
-  marchPathProgress01,
-  resolveMarchTimeline,
+  nextMarchRefreshDelay,
   worldMapMarchNeedsAnimation,
 } from "@/net/worldMapMarchInterp";
 
-const base = {
+const outbound = {
   from_x: 10,
   from_y: 10,
   to_x: 30,
   to_y: 40,
-  depart_at_ms: 0,
-  arrive_at_ms: 100_000,
   phase: 2,
+  depart_at_ms: 100_000,
+  arrive_at_ms: 110_000,
 };
 
-describe("worldMapMarchInterp", () => {
-  it("interpolates outbound march at midpoint", () => {
-    expect(marchPathProgress01(base, 50_000)).toBeCloseTo(0.5, 3);
-    const pos = marchInterpolatedTile(base, 50_000);
-    expect(pos.x).toBeCloseTo(20, 3);
-    expect(pos.y).toBeCloseTo(25, 3);
-    expect(pos.moving).toBe(true);
-    expect(pos.remainingSec).toBe(50);
+const returning = {
+  ...outbound,
+  phase: 4,
+  return_start_at_ms: 110_000,
+  return_finish_at_ms: 120_000,
+  return_start_progress: 1,
+};
+
+describe("world map marches", () => {
+  it("uses actual travel time on short outbound routes and stops at the destination", () => {
+    expect(marchInterpolatedTile(outbound, 105_000)).toMatchObject({ x: 20, y: 25, remainingSec: 5 });
+    expect(marchInterpolatedTile(outbound, 115_000)).toMatchObject({ x: 30, y: 40, remainingSec: null });
+    expect(worldMapMarchNeedsAnimation([outbound], 110_000)).toBe(false);
   });
 
-  it("estimates start when depart_at_ms is missing", () => {
-    const m = { ...base, depart_at_ms: undefined, arrive_at_ms: 200_000 };
-    const t = resolveMarchTimeline(m, 100_000);
-    expect(t.startMs).toBe(200_000 - DEFAULT_MARCH_DURATION_MS);
-    expect(marchPathProgress01(m, 100_000)).toBeGreaterThan(0);
+  it("points the return route toward home and uses the return deadline", () => {
+    expect(marchInterpolatedTile(returning, 112_500)).toMatchObject({
+      fromX: 30, fromY: 40, toX: 10, toY: 10, x: 25, y: 32.5, remainingSec: 8,
+    });
+    expect(marchInterpolatedTile(returning, 120_000)).toMatchObject({ x: 10, y: 10, remainingSec: null });
   });
 
-  it("holds at destination for phase 3", () => {
-    const m = { ...base, phase: 3 };
-    const pos = marchInterpolatedTile(m, 500_000);
-    expect(pos.x).toBe(30);
-    expect(pos.y).toBe(40);
-    expect(pos.moving).toBe(false);
-  });
-
-  it("reverses path on return phase 4", () => {
-    const m = {
-      ...base,
-      phase: 4,
-      arrive_at_ms: 100_000,
-      return_finish_at_ms: 200_000,
+  it("turns at the saved recall position even when an accelerated return finishes before outbound arrival", () => {
+    const recalled = {
+      ...returning,
+      return_start_at_ms: 104_000,
+      return_start_progress: 0.4,
+      return_finish_at_ms: 106_000,
     };
-    expect(marchPathProgress01(m, 150_000)).toBeCloseTo(0.5, 3);
-    const pos = marchInterpolatedTile(m, 150_000);
-    expect(pos.x).toBeCloseTo(20, 3);
-    expect(pos.y).toBeCloseTo(25, 3);
+    expect(marchInterpolatedTile(recalled, 104_000)).toMatchObject({ x: 18, y: 22, remainingSec: 2 });
+    expect(marchInterpolatedTile(recalled, 105_000)).toMatchObject({
+      fromX: 18, fromY: 22, toX: 10, toY: 10, x: 14, y: 16, remainingSec: 1,
+    });
+    expect(marchInterpolatedTile({ ...recalled, return_start_progress: 0 }, 105_000))
+      .toMatchObject({ x: 10, y: 10 });
   });
 
-  it("detects animation need for in-flight marches", () => {
-    expect(worldMapMarchNeedsAnimation([base], 1_000)).toBe(true);
-    expect(worldMapMarchNeedsAnimation([{ ...base, phase: 3 }], 1_000)).toBe(false);
+  it("keeps pending, arrived and returned troops stationary", () => {
+    for (const [phase, x, y] of [[1, 10, 10], [3, 30, 40], [5, 10, 10]]) {
+      const march = { ...outbound, phase };
+      expect(marchInterpolatedTile(march, 105_000)).toMatchObject({ x, y, remainingSec: null });
+      expect(worldMapMarchNeedsAnimation([march], 105_000)).toBe(false);
+    }
+  });
+
+  it("shows the known ETA without inventing a departure time for older replies", () => {
+    const legacy = { ...outbound, depart_at_ms: 0 };
+    expect(marchInterpolatedTile(legacy, 105_000)).toMatchObject({ x: 10, y: 10, remainingSec: 5 });
+    expect(marchInterpolatedTile({ ...returning, return_finish_at_ms: 0 }, 105_000))
+      .toMatchObject({ remainingSec: null });
+  });
+
+  it("refreshes active routes by the first deadline and stops polling when the viewport is empty", () => {
+    expect(nextMarchRefreshDelay([outbound, returning], 108_000)).toBe(2000);
+    expect(nextMarchRefreshDelay([outbound], 111_000)).toBe(1000);
+    expect(nextMarchRefreshDelay([{ ...outbound, arrive_at_ms: 200_000 }], 100_000)).toBe(15000);
+    expect(nextMarchRefreshDelay([], 105_000)).toBe(null);
+    expect(worldMapMarchNeedsAnimation([returning], 119_000)).toBe(true);
   });
 });

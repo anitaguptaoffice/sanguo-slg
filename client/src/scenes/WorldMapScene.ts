@@ -31,6 +31,7 @@ import {
 } from "@/ui/worldMapTileDetailActions";
 import {
   marchInterpolatedTile,
+  nextMarchRefreshDelay,
   worldMapMarchNeedsAnimation,
   type WorldMapMarchDrawInput,
 } from "@/net/worldMapMarchInterp";
@@ -115,7 +116,6 @@ export class WorldMapScene {
   private fetchTimer: number | null = null;
   private fetchGeneration = 0;
   private renderQueued = false;
-  private marchAnimFrame = 0;
   private dragging = false;
   private dragMoved = 0;
   private dragLast: { x: number; y: number } | null = null;
@@ -199,7 +199,6 @@ export class WorldMapScene {
     this.hideDetail();
     this.resizeCanvas();
     this.requestRender();
-    this.startMarchAnimationLoop();
     this.scheduleFetch(0);
     void this.refreshSpecialCities();
     this.setStatus("拖拽平移，滚轮或按钮缩放；点击格点查看详情。");
@@ -220,7 +219,8 @@ export class WorldMapScene {
 
   close(): void {
     this.opened = false;
-    this.stopMarchAnimationLoop();
+    this.fetchGeneration++;
+    this.marches = [];
     this.dragging = false;
     this.dragLast = null;
     if (this.fetchTimer != null) {
@@ -442,7 +442,6 @@ export class WorldMapScene {
       if (this.tiles.size > 20000) this.tiles.clear();
       for (const tile of reply.tiles ?? []) this.tiles.set(`${tile.x}:${tile.y}`, tile);
       this.marches = reply.marches ?? [];
-      this.kickMarchAnimationTick();
       if (reply.provinces?.length) {
         this.provinces = reply.provinces;
         this.fillProvinceSelect();
@@ -455,6 +454,10 @@ export class WorldMapScene {
       if (generation === this.fetchGeneration) {
         this.setStatus(`世界视口加载失败：${error instanceof Error ? error.message : String(error)}`);
       }
+    }
+    if (this.opened && generation === this.fetchGeneration && this.fetchTimer == null) {
+      const delay = nextMarchRefreshDelay(this.marches, Date.now());
+      if (delay != null) this.scheduleFetch(delay);
     }
   }
 
@@ -600,30 +603,8 @@ export class WorldMapScene {
     requestAnimationFrame(() => {
       this.renderQueued = false;
       this.render();
+      if (worldMapMarchNeedsAnimation(this.marches, Date.now())) this.requestRender();
     });
-  }
-
-  private startMarchAnimationLoop(): void {
-    this.kickMarchAnimationTick();
-  }
-
-  private kickMarchAnimationTick(): void {
-    if (!this.opened || this.marchAnimFrame) return;
-    this.marchAnimFrame = requestAnimationFrame(() => {
-      this.marchAnimFrame = 0;
-      if (!this.opened) return;
-      if (worldMapMarchNeedsAnimation(this.marches, Date.now())) {
-        this.requestRender();
-        this.kickMarchAnimationTick();
-      }
-    });
-  }
-
-  private stopMarchAnimationLoop(): void {
-    if (this.marchAnimFrame) {
-      cancelAnimationFrame(this.marchAnimFrame);
-      this.marchAnimFrame = 0;
-    }
   }
 
   private render(): void {
@@ -889,9 +870,9 @@ export class WorldMapScene {
     ctx.save();
     ctx.lineWidth = 2;
     for (const march of this.marches) {
-      const from = projectTile(march.from_x, march.from_y, this.camera, size);
-      const to = projectTile(march.to_x, march.to_y, this.camera, size);
       const interp = marchInterpolatedTile(march, nowMs);
+      const from = projectTile(interp.fromX, interp.fromY, this.camera, size);
+      const to = projectTile(interp.toX, interp.toY, this.camera, size);
       const marker = projectTile(interp.x, interp.y, this.camera, size);
       ctx.strokeStyle = "rgba(255, 209, 102, 0.85)";
       ctx.setLineDash([8, 6]);
@@ -900,7 +881,7 @@ export class WorldMapScene {
       ctx.moveTo(from.x, from.y);
       ctx.lineTo(to.x, to.y);
       ctx.stroke();
-      if (interp.moving) {
+      if (interp.remainingSec != null) {
         ctx.strokeStyle = "#fff3c4";
         ctx.setLineDash([4, 4]);
         ctx.lineDashOffset = dashOffset;
@@ -922,17 +903,18 @@ export class WorldMapScene {
       ctx.lineTo(marker.x + 6 * Math.cos(angle - 2.6), marker.y + 6 * Math.sin(angle - 2.6));
       ctx.closePath();
       ctx.fill();
-      if (interp.remainingSec != null && interp.moving) {
-        ctx.font = "11px system-ui, sans-serif";
-        ctx.textAlign = "center";
-        ctx.fillStyle = "#ffe8b0";
+      if (interp.remainingSec != null) {
         const mins = Math.floor(interp.remainingSec / 60);
         const secs = interp.remainingSec % 60;
-        ctx.fillText(
-          `${mins}:${String(secs).padStart(2, "0")}`,
-          marker.x,
-          marker.y - 14,
-        );
+        const eta = `${mins}:${String(secs).padStart(2, "0")}`;
+        ctx.font = "600 12px system-ui, sans-serif";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "alphabetic";
+        const width = Math.ceil(ctx.measureText(eta).width) + 8;
+        ctx.fillStyle = "rgba(25,18,12,0.94)";
+        ctx.fillRect(marker.x - width / 2, marker.y + 14, width, 17);
+        ctx.fillStyle = "#fff0c7";
+        ctx.fillText(eta, marker.x, marker.y + 27);
       }
     }
     ctx.restore();

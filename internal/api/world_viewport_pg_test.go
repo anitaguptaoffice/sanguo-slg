@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"testing"
+	"time"
 
 	worldv1 "github.com/anitaguptaoffice/sanguo-slg/internal/api/pb/sanguo/world/v1"
 	"github.com/anitaguptaoffice/sanguo-slg/internal/platform/db/pgfixture"
@@ -30,7 +31,13 @@ func TestPGWorldViewportGateway(t *testing.T) {
 		INSERT INTO account(account_id, login_name, password_hash) OVERRIDING SYSTEM VALUE VALUES (1, 'vp', 'x');
 		INSERT INTO player(server_id, player_id, account_id, display_name) VALUES (1, 7, 1, '领主');
 		INSERT INTO player_city(server_id, city_id, player_id, name, x, y, is_capital) VALUES (1, 4, 7, '主城', 21, 20, true);
-		INSERT INTO city_building(server_id, city_id, slot_key, building_cfg_id, level) VALUES (1, 4, 'hall', 1, 4)`); err != nil {
+		INSERT INTO city_building(server_id, city_id, slot_key, building_cfg_id, level) VALUES (1, 4, 'hall', 1, 4);
+		INSERT INTO field_army(server_id, army_id, owner_player_id, x, y) VALUES
+			(1,1,7,10,20), (1,2,7,30,20), (1,3,7,10,20), (1,4,7,10,20), (1,5,7,10,20);
+		INSERT INTO march_order(server_id,march_id,army_id,from_x,from_y,to_x,to_y,purpose,depart_at,arrive_at,status,return_finish_at)
+		SELECT 1, id, id, 10, 20, 30, 20, 1, '2026-11-10 00:00Z', '2026-11-10 00:10Z', phase, finish::timestamptz
+		FROM (VALUES (1,1,NULL), (2,3,'2026-11-10 00:18Z'), (3,2,NULL), (4,4,NULL),
+		             (5,3,'2026-11-10 00:12Z')) AS v(id,phase,finish)`); err != nil {
 		t.Fatal(err)
 	}
 
@@ -50,6 +57,26 @@ func TestPGWorldViewportGateway(t *testing.T) {
 	}
 	if len(view.GetTiles()) != 2 {
 		t.Fatalf("viewport tiles %d, want 2", len(view.GetTiles()))
+	}
+	marches := view.GetMarches()
+	if len(marches) != 3 {
+		t.Fatalf("wanted only active routes crossing the viewport: %+v", marches)
+	}
+	depart := time.Date(2026, 11, 10, 0, 0, 0, 0, time.UTC)
+	outbound, returning, oldRecall := marches[0], marches[1], marches[2]
+	if outbound.GetMarchId() != 1 || outbound.GetPhase() != 2 || outbound.GetDepartAtMs() != depart.UnixMilli() ||
+		outbound.GetArriveAtMs() != depart.Add(10*time.Minute).UnixMilli() || outbound.GetReturnFinishAtMs() != 0 ||
+		outbound.ReturnStartProgress != nil {
+		t.Fatalf("outbound wire timeline: %v", outbound)
+	}
+	if returning.GetMarchId() != 2 || returning.GetPhase() != 4 || returning.GetFromX() != 10 || returning.GetToX() != 30 ||
+		returning.GetReturnStartAtMs() != outbound.GetArriveAtMs() || returning.GetReturnStartProgress() != 1 ||
+		returning.GetReturnFinishAtMs() != depart.Add(18*time.Minute).UnixMilli() {
+		t.Fatalf("return wire timeline: %v", returning)
+	}
+	if oldRecall.GetMarchId() != 5 || oldRecall.GetReturnStartAtMs() != depart.Add(6*time.Minute).UnixMilli() ||
+		oldRecall.GetReturnStartProgress() != 0.6 {
+		t.Fatalf("legacy recall waypoint: %v", oldRecall)
 	}
 	if len(view.GetProvinces()) != world.ProvinceCount {
 		t.Fatalf("viewport provinces %d, want %d", len(view.GetProvinces()), world.ProvinceCount)
