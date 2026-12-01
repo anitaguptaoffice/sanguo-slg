@@ -127,7 +127,7 @@ export function worldMapActionDataAction(kind: WorldMapTileActionKind): string {
     case "open-world-panel":
       return "world-map-open-world";
     case "enter-home":
-      return "world-map-home";
+      return "world-map-close";
     default:
       return "world-map-march";
   }

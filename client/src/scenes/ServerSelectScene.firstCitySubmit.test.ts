@@ -75,7 +75,7 @@ it("runs login, enter, then persisted submit after discover", async () => {
   expect(gateway.requestPersistedFirstCity.mock.calls.some(([route]) => route.endsWith("SubmitFirstCity"))).toBe(true);
   expect(gateway.requestPersistedFirstCity.mock.calls.some(([route]) => route.endsWith("ContinueFirstCity"))).toBe(true);
   expect(gateway.createCity).not.toHaveBeenCalled();
-  expect(layoutFrame.textContent).toMatch(/Submit|Continue|命令|pending/);
+  expect(layoutFrame.textContent).toMatch(/建城仍在处理中/);
 });
 it("auto-continues when submit leaves a pending head", async () => {
   const { layoutFrame, gateway } = await setup();
@@ -83,7 +83,7 @@ it("auto-continues when submit leaves a pending head", async () => {
   layoutFrame.querySelector<HTMLButtonElement>('[data-action="submit-first-city"]')!.click(); await flush();
   expect(gateway.requestPersistedFirstCity.mock.calls.filter(([route]) => route.endsWith("ContinueFirstCity")).length).toBe(1);
   expect(gateway.requestPersistedFirstCity.mock.calls.some(([route]) => route.endsWith("SubmitFirstCity"))).toBe(true);
-  expect(layoutFrame.textContent).toMatch(/Submit|Continue|pending/);
+  expect(layoutFrame.textContent).toMatch(/建城仍在处理中/);
 });
 
 it("enters main city when submit is pending then auto-continue succeeds", async () => {

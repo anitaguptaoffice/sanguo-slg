@@ -1,0 +1,159 @@
+:root {
+  --sg-ink: #29271f;
+  --sg-muted: #655e4e;
+  --sg-paper: #f1e6ce;
+  --sg-paper-light: #faf4e6;
+  --sg-jade: #192e2c;
+  --sg-bronze: #ae8c55;
+  --sg-red: #923f32;
+  --sg-line: #b9a986;
+  --sg-serif: "Songti SC", "Noto Serif CJK SC", "STSong", "SimSun", serif;
+  --sg-sans: "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", sans-serif;
+  /* Shared palette for panel components using the earlier property names. */
+  --pc-border-bronze: var(--sg-bronze);
+  --pc-border-gold: #caa66b;
+  --pc-text-primary: var(--sg-paper-light);
+  --pc-text-muted: #d4c4a5;
+  --pc-paper-bg: var(--sg-paper);
+  --pc-paper-border: var(--sg-line);
+  --pc-ink: var(--sg-ink);
+  --pc-ink-strong: var(--sg-ink);
+  --pc-ink-muted: var(--sg-muted);
+  --pc-ink-secondary: var(--sg-muted);
+  --pc-field-bg: var(--sg-paper-light);
+  --pc-placeholder: #786e5d;
+  --pc-accent-red: var(--sg-red);
+  --pc-accent-red-deep: #74352b;
+  --pc-shadow-panel: 0 8px 24px #161e1b66;
+  --pc-radius-sm: 2px;
+  --pc-radius-md: 4px;
+}
+.server-entry-frame { isolation: isolate; background: var(--sg-jade); }
+.entry-landscape {
+  position: absolute; inset: 0; z-index: 1; pointer-events: none;
+  background: linear-gradient(0deg, #0e201ee6, transparent 34%),
+    url("/assets/art/v1/scenes/han-river-gate.webp") center / cover no-repeat;
+}
+.entry-wordmark {
+  position: absolute; left: 6%; bottom: 7%; margin: 0;
+  border-left: 5px solid #ae5641; padding-left: .35em;
+  font: 700 clamp(46px, 5.5vw, 96px)/1.12 var(--sg-serif);
+  letter-spacing: .13em; color: #f9ebce; text-shadow: 0 2px 14px #14201a;
+}
+.server-entry-frame:has(#server-select-overlay:not(.hidden)) #hud { visibility: hidden; }
+#server-select-overlay {
+  position: absolute; z-index: 12; top: 50%; right: 6%; bottom: auto; left: auto;
+  transform: translateY(-50%); width: clamp(318px, 31%, 420px); max-width: 92%;
+  max-height: 88%; box-sizing: border-box; overflow-y: auto;
+  padding: clamp(20px, 2.25vw, 38px); color: var(--sg-ink);
+  font: 14px/1.6 var(--sg-sans); border: 1px solid #ab956a;
+  border-top: 4px solid var(--sg-jade); border-radius: 2px;
+  background: linear-gradient(115deg, #faf4e5, #eadcbe);
+  box-shadow: 0 16px 46px #12211d66, inset 0 0 0 4px #f8f1df;
+  scrollbar-color: var(--sg-bronze) transparent;
+}
+#server-select-overlay .entry-heading, .entry-alternatives, #server-select-overlay .server-list button {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+}
+#server-select-overlay h2 { margin: 0; color: var(--sg-jade); font: 700 clamp(22px, 2vw, 30px)/1.4 var(--sg-serif); }
+#server-select-overlay button {
+  margin: 0; padding: 7px 10px; border: 1px solid var(--sg-line); border-radius: 2px;
+  font: inherit; color: var(--sg-ink); background: var(--sg-paper-light); cursor: pointer;
+}
+#server-select-overlay button:hover:enabled { color: var(--sg-jade); border-color: var(--sg-jade); }
+#server-select-overlay .entry-refresh, #server-select-overlay .entry-alternatives button {
+  min-height: 32px; padding: 3px 0; color: #504d3d; font-size: 13px;
+  background: transparent; border: 0; text-decoration: underline; text-underline-offset: 4px; text-decoration-color: #a6997b;
+}
+#server-select-overlay .server-list { margin: 16px 0 20px; }
+#server-select-overlay .server-list li { padding: 0; margin: 5px 0; outline: none; background: transparent; }
+#server-select-overlay .server-list button { width: 100%; padding: 12px 15px; text-align: left; }
+#server-select-overlay .server-list button[aria-pressed="true"] { background: var(--sg-jade); border-color: #384e44; color: #fff6de; }
+#server-select-overlay .server-list strong { font-family: var(--sg-serif); font-size: 16px; }
+#server-select-overlay .server-list span { font-size: 12px; }
+#server-select-overlay .server-list small { display: block; font: 12px var(--sg-sans); opacity: .85; }
+#server-select-overlay .server-list button[aria-pressed="true"] > span:last-child::before {
+  content: ""; display: inline-block; width: 6px; height: 6px; margin-right: 5px;
+  vertical-align: .1em; border-radius: 50%; background: #b8cfa5;
+}
+#server-select-overlay form { display: grid; gap: 12px; margin: 0; }
+#server-select-overlay form label, #server-select-overlay .first-city-command label {
+  display: grid; grid-template-columns: auto; gap: 3px; color: var(--sg-muted); font-size: 13px;
+}
+#server-select-overlay input {
+  box-sizing: border-box; width: 100%; min-height: 40px; padding: 6px 10px;
+  background: #fffaf0; border: 1px solid #b5a683; border-radius: 2px; color: var(--sg-ink); font: 15px var(--sg-sans);
+}
+#server-select-overlay [data-action="login-existing"], #server-select-overlay [data-action="submit-first-city"] {
+  min-height: 42px; color: #fff7e3; background: var(--sg-red); border-color: #78382e; font: 700 16px var(--sg-serif);
+}
+#server-select-overlay button:disabled { opacity: .65; cursor: default; }
+#server-select-overlay [data-action="login-existing"]:hover:enabled, #server-select-overlay [data-action="submit-first-city"]:hover:enabled { color: white; background: #773428; }
+#server-select-overlay [role="status"], #server-select-overlay .server-select-status { color: var(--sg-muted); font-size: 13px; margin: 10px 0 0; }
+#server-select-overlay p:empty { display: none; }
+#server-select-overlay .first-city-probe { margin-top: 14px; padding-top: 10px; border-top: 1px solid var(--sg-line); }
+#server-select-overlay .first-city-command:not([hidden]) { display: grid; gap: 8px; margin-top: 8px; }
+#server-select-overlay :is(input, button, summary):focus-visible, .world-map-scene :focus-visible { outline: 2px solid #b47b2e; outline-offset: 2px; }
+.world-map-layer.world-map-scene {
+  position: absolute; inset: 0; z-index: 40; display: flex; flex-direction: column; overflow: hidden;
+  background: var(--sg-jade); color: var(--sg-paper); font: 14px/1.5 var(--sg-sans); font-variant-numeric: tabular-nums;
+}
+.world-map-scene .world-map-header-bar, .world-map-scene .map-footer {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 16px;
+  background: var(--sg-jade); border-bottom: 1px solid var(--sg-bronze); padding: 10px 16px;
+}
+.map-heading, .map-search, .map-view-actions, .world-map-legend-bar, .world-map-legend-bar > span {
+  display: flex; align-items: center; gap: 6px;
+}
+.map-heading { gap: 12px; }
+.map-heading strong { font: 700 20px/1.4 var(--sg-serif); color: #fff1d0; }
+.world-map-coords { color: #d2c7ac; font-size: 12px; }
+.map-search label { white-space: nowrap; font-size: 12px; }
+.world-map-scene .world-map-header-bar :is(input, select, button) {
+  box-sizing: border-box; min-height: 32px; margin: 0; padding: 4px 8px; border: 1px solid #796e53;
+  border-radius: 2px; color: var(--sg-paper-light); background: #263d37; font: inherit;
+}
+.world-map-scene .world-map-header-bar input { width: 50px; }
+.world-map-scene .world-map-header-bar button { cursor: pointer; }
+.world-map-scene .world-map-header-bar button:hover { background: #385148; border-color: #bd9b64; }
+.world-map-scene [data-action="world-map-close"] { border-color: var(--sg-bronze); }
+.world-map-scene .world-map-canvas-wrap { flex: 1; min-height: 0; position: relative; overflow: hidden; }
+.world-map-scene canvas { display: block; width: 100%; height: 100%; touch-action: none; cursor: grab; }
+.world-map-scene canvas:active { cursor: grabbing; }
+.world-map-scene .map-footer { padding: 7px 16px; border: none; border-top: 1px solid var(--sg-bronze); font-size: 12px; }
+.world-map-legend-bar { flex-wrap: wrap; gap: 4px 12px; }
+.world-map-huangjin-swatch { background: #c0392b; }
+.world-map-legend-swatch { display: inline-block; width: 10px; height: 10px; border: 1px solid #ffffff36; border-radius: 2px; }
+.world-map-scene .world-map-detail-card {
+  position: absolute; z-index: 2; right: 14px; top: 66px; width: min(326px, 88%); max-height: calc(100% - 106px);
+  overflow: auto; box-sizing: border-box; padding: 16px 18px; color: var(--sg-ink); border: 1px solid var(--sg-bronze);
+  border-top: 3px solid var(--sg-red); border-radius: 2px; background: var(--sg-paper-light); box-shadow: 0 6px 24px #17272266;
+}
+.world-map-scene .world-map-detail-head { display: flex; align-items: center; justify-content: space-between; color: var(--sg-jade); font: bold 18px var(--sg-serif); }
+.world-map-scene .world-map-detail-close { border: 0; background: transparent; color: var(--sg-ink); font: 22px var(--sg-sans); cursor: pointer; }
+.world-map-scene .world-map-detail-meta, .world-map-scene .world-map-detail-tip { color: var(--sg-muted); font-size: 13px; margin: 6px 0; }
+.world-map-scene .world-map-detail-actions { display: grid; gap: 6px; align-items: stretch; }
+.world-map-scene .world-map-detail-actions-secondary { display: flex; flex-wrap: wrap; gap: 6px; }
+.world-map-scene .world-map-detail-btn { min-height: 34px; padding: 5px 12px; cursor: pointer; font: inherit; border-radius: 2px; }
+.world-map-scene .world-map-detail-btn--secondary { color: var(--sg-jade); background: #eee5ce; border: 1px solid var(--sg-line); }
+.world-map-scene .world-map-detail-btn--primary { width: 100%; height: auto; color: #fff4db; background: var(--sg-red); border: 1px solid #753a2c; }
+@media (max-width: 920px) {
+  .world-map-scene .world-map-header-bar, .world-map-scene .map-footer { gap: 4px 8px; padding: 5px 8px; }
+  .map-heading { gap: 5px; }
+  .map-search, .map-view-actions { gap: 3px; }
+}
+@media (orientation: portrait) and (max-width: 740px) {
+  #layout-frame.server-entry-frame, #layout-frame:has(.world-map-scene:not(.hidden)) { inset: 0 !important; width: 100% !important; height: 100% !important; }
+  .world-map-scene .world-map-detail-card { top: auto; bottom: 54px; max-height: 54%; }
+  .world-map-scene .world-map-header-bar { align-items: center; }
+  .map-heading { width: 100%; justify-content: space-between; }
+  .world-map-scene .map-search { flex-wrap: wrap; }
+  .entry-landscape { background-image: linear-gradient(180deg, #162b277d, transparent 26%), url("/assets/art/v1/scenes/han-river-gate.webp"); background-position: 35% center; }
+  .entry-wordmark { top: 7%; left: 6%; bottom: auto; }
+  #server-select-overlay { left: 5%; right: 5%; top: auto; bottom: 5%; width: 90%; max-height: 72%; transform: none; }
+}
+@media (max-height: 540px) and (orientation: landscape) {
+  #server-select-overlay { padding: 13px 20px; }
+  #server-select-overlay form { gap: 6px; }
+  #server-select-overlay .server-list { margin: 8px 0; }
+}

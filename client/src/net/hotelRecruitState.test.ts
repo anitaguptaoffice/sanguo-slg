@@ -9,9 +9,10 @@ describe("hotelRecruitState", () => {
   it("maps capacity and gate errors to readable Chinese", () => {
     const cap = Object.assign(new Error("hero: hero capacity full (office level)"), { code: 10001 });
     expect(formatHotelRecruitGatewayError(cap)).toContain("招贤馆容量已满");
-    expect(formatHotelRecruitGatewayError(cap)).toContain("[10001]");
+    expect(formatHotelRecruitGatewayError(cap)).not.toMatch(/\[\d+\]/);
     const hotel = Object.assign(new Error("hero: hotel not built"), { code: 10001 });
     expect(formatHotelRecruitGatewayError(hotel)).toContain("尚未建造客栈");
+    expect(formatHotelRecruitGatewayError(hotel)).not.toMatch(/\[\d+\]/);
   });
 
   it("parses list response and blocks recruit when at capacity", () => {

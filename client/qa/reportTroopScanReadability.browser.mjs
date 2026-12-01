@@ -25,7 +25,8 @@ try {
   for (const [width, height] of [[1280, 720], [1600, 900]]) for (const mode of ['on', 'off', 'missing-image', 'missing-metadata']) {
     const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: 1 });
     page.on('pageerror', error => report.errors.push(String(error)));
-    await page.route('**/src/main.ts', route => route.fulfill({ contentType: 'text/javascript', body: '// Isolated component fixture.' }));
+    await page.route('**/src/main.ts', route => route.fulfill({ contentType: 'text/javascript',
+      body: 'import "/src/styles/product-chrome-r2.css"; import "/src/styles/game-theme.css";' }));
     await page.goto(url);
     await page.evaluate(async ({ recorded, mode }) => {
       const layout = await import('/src/engine/layoutViewport.ts');
@@ -98,15 +99,19 @@ try {
       assert.equal(metrics.paperApplied, mode === 'on');
       assert.deepEqual(metrics.contrastAudit.filter(m => !m.disabled), [], 'no active low-contrast text remains in this recorded report panel');
       assert.equal(metrics.troopScan.length, 6);
+      assert.deepEqual(metrics.troopScan.slice(2).map(m => m.text), ['攻方', '步兵 194', '守方', '弓兵 37、步兵 111']);
       assert.ok(metrics.troopScan.every(m => m.contrast >= 4.5 && m.effectiveFontPx >= 13.9), 'troop-scan AA contrast and readable type');
       assert.ok([...metrics.labels, metrics.narrative].every(m => m.contrast >= 4.5 && m.effectiveFontPx >= 13.9));
       assert.ok(metrics.narrative.overflow <= 1 && metrics.scrollOverflow.every(n => n <= 1), 'no horizontal overflow');
     }
-    assert.equal(metrics.table.length, 45); assert.ok(metrics.table.every(m => m.contrast >= 4.5 && m.font === '14px'));
+    const headings = ['回合', '距离', '攻方行动', '守方行动', '攻方剩余', '守方剩余', '城防'];
+    assert.deepEqual(metrics.table.slice(0, headings.length).map(m => m.text), headings);
+    assert.equal(metrics.table.length, (recorded.value.report.detail.rounds.length + 1) * headings.length);
+    assert.ok(metrics.table.every(m => m.contrast >= 4.5 && m.font === '14px'));
     await page.locator('[data-action="jump-round"][data-round="8"]').click();
     await page.locator('.battle-report-rounds-table tr[data-round="8"]').scrollIntoViewIfNeeded();
     await page.screenshot({ path: `${out}/${width}-${mode}-table.png` });
-    const highlighted = await page.evaluate(() => window.fixture.snapshot().table.slice(-5));
+    const highlighted = await page.evaluate(n => window.fixture.snapshot().table.slice(-n), headings.length);
     assert.ok(highlighted.every(m => m.contrast >= 4.5));
     await page.evaluate(async () => { window.fixture.panel.toggle(); await window.fixture.panel.openPanelWithDeepLink(1); });
     const reopened = await page.evaluate(() => window.fixture.snapshot());

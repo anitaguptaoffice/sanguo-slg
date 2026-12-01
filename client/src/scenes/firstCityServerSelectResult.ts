@@ -18,12 +18,12 @@ export function suggestResultCommandId(knowledge: FirstCityKnowledge): string {
 export function formatFirstCityResultStatus(knowledge: FirstCityKnowledge): string {
   const observation = latestGetObservation(knowledge);
   if (observation?.kind === "notObserved") {
-    return "GetFirstCityResult：NOT_OBSERVED；不表示其他 scope 或 actor 的权威结论。";
+    return "当前账号在此服查不到这份申请，请核对申请凭据。";
   }
   if (observation?.kind === "command" && observation.command) {
     const state = observation.command.state.kind;
-    if (state === "succeeded") return "GetFirstCityResult 读到 succeeded 终态；进入主城须另卡，本页不跳转。";
-    if (state === "pending") return "GetFirstCityResult 读到 pending；不代表服务端已最终承认。";
+    if (state === "succeeded") return "首城已创建，可以登录进城。";
+    if (state === "pending") return "建城申请正在处理中，请稍后继续查询。";
     const rejected = observation.command;
     if (rejected.state.kind === "rejected") {
       const head = knowledge.head;
@@ -32,8 +32,8 @@ export function formatFirstCityResultStatus(knowledge: FirstCityKnowledge): stri
       return formatFirstCityRejection(rejected.state.reason, current && canOfferFirstCitySubmit(knowledge));
     }
   }
-  if (knowledge.unavailable) return "首城本地证据不可用；未调用 v1 建城。";
-  return "GetFirstCityResult 往返完成；未进入主城，亦不宣称可玩首城完成。";
+  if (knowledge.unavailable) return "暂时无法读取建城进度，请重新查询。";
+  return "尚未取得这份申请的建城结果。";
 }
 
 function latestGetObservation(knowledge: FirstCityKnowledge): FirstCityResponse | undefined {

@@ -73,7 +73,7 @@ describe("server entry safety", () => {
     expect(f.gateway.listGameServers).toHaveBeenCalledTimes(1);
     expect(vi.mocked(bootstrapMainCity).mock.calls[0][3]).toBe(2);
     d.reject(new Error("denied")); await flush(); expect(f.button("enter-game").disabled).toBe(false);
-    expect(f.layoutFrame.textContent).toContain("进服失败: denied");
+    expect(f.layoutFrame.textContent).toContain("进入演示服失败，请稍后重试");
     vi.mocked(bootstrapMainCity).mockResolvedValueOnce({ serverId: 2 } as any);
     f.button("enter-game").click(); await flush(); expect(bootstrapMainCity).toHaveBeenCalledTimes(2);
   });

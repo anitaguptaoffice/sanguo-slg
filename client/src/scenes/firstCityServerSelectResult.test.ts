@@ -20,7 +20,7 @@ it("describes notObserved without implying success", () => {
     ...base,
     observations: [{ kind: "notObserved", scope, requestedCommandId: commandId, command: null, head: { kind: "empty" } }],
   });
-  expect(message).toContain("NOT_OBSERVED");
+  expect(message).toContain("查不到这份申请");
   expect(message).not.toContain("可玩");
 });
 it("refuses unavailable knowledge", () => {

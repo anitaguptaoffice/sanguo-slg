@@ -302,14 +302,28 @@ export function drawWorldMinimap(
 function drawMinimapCollapsedChrome(c2d: CanvasRenderingContext2D): void {
   const rect = MINIMAP_COLLAPSED_CHROME_RECT;
   c2d.save();
-  c2d.fillStyle = "rgba(12, 10, 8, 0.78)";
-  c2d.strokeStyle = "rgba(245, 230, 200, 0.55)";
-  c2d.lineWidth = 2;
+  c2d.fillStyle = "#263e37";
+  c2d.strokeStyle = "#b99861";
+  c2d.lineWidth = 1.5;
   c2d.fillRect(rect.x, rect.y, rect.w, rect.h);
   c2d.strokeRect(rect.x, rect.y, rect.w, rect.h);
-  c2d.fillStyle = "rgba(245, 230, 200, 0.9)";
-  c2d.font = "11px system-ui";
-  c2d.fillText("世界 ▶", rect.x + 8, rect.y + 18);
+  c2d.fillStyle = "#b99861";
+  c2d.beginPath();
+  c2d.moveTo(rect.x + 21, rect.y + 8);
+  c2d.lineTo(rect.x + 27, rect.y + 29);
+  c2d.lineTo(rect.x + 21, rect.y + 24);
+  c2d.lineTo(rect.x + 15, rect.y + 29);
+  c2d.closePath();
+  c2d.fill();
+  c2d.fillStyle = "#f6e8c9";
+  c2d.font = "600 18px 'Songti SC','SimSun',serif";
+  c2d.fillText("展开军情图", rect.x + 37, rect.y + 26);
+  c2d.strokeStyle = "#d6bd86";
+  c2d.beginPath();
+  c2d.moveTo(rect.x + 136, rect.y + 17);
+  c2d.lineTo(rect.x + 141, rect.y + 22);
+  c2d.lineTo(rect.x + 146, rect.y + 17);
+  c2d.stroke();
   c2d.restore();
 }
 

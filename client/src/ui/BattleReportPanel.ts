@@ -367,9 +367,8 @@ export class BattleReportPanel {
           <button type="button" class="product-panel-close" data-action="close-panel" aria-label="关闭战报">×</button>
         </div>
       </div>
-      <p class="product-panel-subhint" data-role="report-hint">点选条目查看详细战况；可按胜负与时间筛选。</p>
       <div class="battle-report-filters panel-filter-chip-bar" role="group" aria-label="战报结果筛选">
-        <span>筛选：</span>
+        <span>战果</span>
         <div class="battle-report-outcome-chip-group" role="group" aria-label="胜负筛选">
         <button type="button" data-ui-filter-chip data-action="filter-outcome" data-filter="all" class="active" aria-pressed="true">全部</button>
         <button type="button" data-ui-filter-chip data-action="filter-outcome" data-filter="win" aria-pressed="false">胜</button>
@@ -377,7 +376,7 @@ export class BattleReportPanel {
         <button type="button" data-ui-filter-chip data-action="filter-outcome" data-filter="draw" aria-pressed="false">平</button>
         </div>
         <div class="battle-report-time-chip-group" role="group" aria-label="战报时间范围">
-          <span>时间：</span>
+          <span>时间</span>
           <button type="button" data-ui-filter-chip data-action="filter-time-window" data-filter="all" aria-pressed="true">全部</button>
           <button type="button" data-ui-filter-chip data-action="filter-time-window" data-filter="today" aria-pressed="false">今日</button>
           <button type="button" data-ui-filter-chip data-action="filter-time-window" data-filter="last7d" aria-pressed="false">近7日</button>
@@ -598,7 +597,6 @@ export class BattleReportPanel {
       const coordLine = document.createElement("span");
       coordLine.className = REPORT_LIST_DENSITY_COORD_CLASS;
       coordLine.textContent = formatBattleReportListDensityCoordLine(r);
-      secondary.appendChild(coordLine);
       if (parseBattleReportLocation(r)) {
         const coordTag = document.createElement("button");
         coordTag.type = "button";
@@ -608,8 +606,10 @@ export class BattleReportPanel {
           "aria-label",
           `${formatBattleReportCoordinateTag(r)}，跳转军情或小地图`,
         );
-        coordTag.textContent = formatBattleReportCoordinateTag(r);
+        coordTag.appendChild(coordLine);
         secondary.appendChild(coordTag);
+      } else {
+        secondary.appendChild(coordLine);
       }
       body.appendChild(timestamp);
       body.appendChild(primary);
@@ -620,8 +620,9 @@ export class BattleReportPanel {
         replayBtn.type = "button";
         replayBtn.className = "battle-report-replay-grid-btn";
         replayBtn.setAttribute("data-action", "open-replay-world-tile");
-        replayBtn.textContent = battleReportReplayGridLinkLabel(grid.x, grid.y);
-        body.appendChild(replayBtn);
+        replayBtn.setAttribute("aria-label", battleReportReplayGridLinkLabel(grid.x, grid.y));
+        replayBtn.textContent = "查看战场";
+        secondary.appendChild(replayBtn);
       }
       li.appendChild(outcomeCol);
       li.appendChild(body);
@@ -790,7 +791,7 @@ export class BattleReportPanel {
       xy.className = "battle-report-detail-location-xy";
       xy.textContent = location
         ? formatBattleReportLocationFields(location)
-        : "location_x/location_y 未知";
+        : "战场坐标未记录";
       locationArea.appendChild(xy);
       if (location) {
         const mapBtn = document.createElement("button");
@@ -830,32 +831,15 @@ export class BattleReportPanel {
       const summaryBlock = document.createElement("div");
       summaryBlock.className = "battle-report-detail-summary";
       summaryBlock.setAttribute("aria-label", "交战摘要");
-      if (location) {
-        const coordLine = document.createElement("p");
-        coordLine.className = "battle-report-detail-summary-coord";
-        coordLine.textContent = formatBattleReportLocationFields(location);
-        summaryBlock.appendChild(coordLine);
-      }
       const troopTable = document.createElement("table");
       troopTable.className = "battle-report-troop-scan";
-      troopTable.innerHTML = `
-        <thead>
-          <tr>
-            <th scope="col">阵营</th>
-            <th scope="col">兵力</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr>
-            <td>${troopScan.attackerLabel}</td>
-            <td>${troopScan.attackerTroops}</td>
-          </tr>
-          <tr>
-            <td>${troopScan.defenderLabel}</td>
-            <td>${troopScan.defenderTroops}</td>
-          </tr>
-        </tbody>
-      `;
+      troopTable.innerHTML = '<thead><tr><th scope="col">阵营</th><th scope="col">兵力</th></tr></thead>';
+      const troops = troopTable.createTBody();
+      for (const [side, count] of [[troopScan.attackerLabel, troopScan.attackerTroops], [troopScan.defenderLabel, troopScan.defenderTroops]]) {
+        const row = troops.insertRow();
+        row.insertCell().textContent = side;
+        row.insertCell().textContent = count;
+      }
       summaryBlock.appendChild(troopTable);
       if (troopScan.openingRoundLine) {
         const roundHint = document.createElement("p");
@@ -1148,7 +1132,7 @@ export class BattleReportPanel {
     this.roundsTableExpanded = false;
     this.highlightedRound = 0;
     this.detailLoading = true;
-    this.onStatus(`战报 #${reportId}…`);
+    this.onStatus("正在读取战报…");
     this.renderList();
     try {
       const res = (await this.gateway.getBattleReport(reportId)) as {

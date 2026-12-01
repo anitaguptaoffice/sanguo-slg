@@ -34,11 +34,14 @@ export function mountBattleReportReplayStage(
   root.innerHTML = `
     <div class="battle-replay-stage-head">
       <span class="battle-replay-stage-title">战斗回放</span>
-      <div class="battle-replay-bars" data-role="replay-bars"></div>
+      <div class="battle-replay-bars" data-role="replay-bars">
+        <div class="battle-replay-bar battle-replay-bar--att"><span>攻方兵力 </span><output></output><span class="battle-replay-track" aria-hidden="true"><i></i></span></div>
+        <div class="battle-replay-bar battle-replay-bar--def"><span>守方兵力 </span><output></output><span class="battle-replay-track" aria-hidden="true"><i></i></span></div>
+      </div>
       <div class="battle-replay-lane" data-role="replay-lane" aria-hidden="true">
-        <span class="battle-replay-lane-att" data-role="lane-att"></span>
+        <span class="battle-replay-lane-att" data-role="lane-att">攻</span>
         <span class="battle-replay-lane-ruler" data-role="lane-ruler"></span>
-        <span class="battle-replay-lane-def" data-role="lane-def"></span>
+        <span class="battle-replay-lane-def" data-role="lane-def">守</span>
       </div>
       <p class="battle-replay-caption" data-role="replay-caption"></p>
     </div>
@@ -87,10 +90,11 @@ export function mountBattleReportReplayStage(
       roundTroops(round, "defender"),
       sumUnitMap(roundTroops(currentRounds[0], "defender")),
     );
-    barsEl.innerHTML = `
-      <div class="battle-replay-bar battle-replay-bar--att" style="width:${attPct}%">攻方兵力 ${attPct}%</div>
-      <div class="battle-replay-bar battle-replay-bar--def" style="width:${defPct}%">守方兵力 ${defPct}%</div>
-    `;
+    for (const [index, pct] of [attPct, defPct].entries()) {
+      const bar = barsEl.children[index] as HTMLElement;
+      bar.style.setProperty("--remaining", `${pct}%`);
+      bar.querySelector("output")!.value = `${pct}%`;
+    }
     const dist = round?.distance;
     const lanePct =
       dist === undefined ? 50 : Math.min(95, Math.max(5, Math.round(Number(dist) * 4 + 50)));
@@ -98,10 +102,9 @@ export function mountBattleReportReplayStage(
     laneDef.style.right = `${Math.max(5, 100 - lanePct - 18)}%`;
     laneRuler.textContent = dist === undefined ? "距离 —" : `距离 ${dist}`;
     controls.querySelectorAll("[data-replay-speed]").forEach((btn) => {
-      btn.classList.toggle(
-        "active",
-        Number((btn as HTMLButtonElement).dataset.replaySpeed) === state.speed,
-      );
+      const active = Number((btn as HTMLButtonElement).dataset.replaySpeed) === state.speed;
+      btn.classList.toggle("active", active);
+      btn.setAttribute("aria-pressed", String(active));
     });
     const playBtn = controls.querySelector<HTMLButtonElement>('[data-action="replay-toggle"]');
     if (playBtn) playBtn.textContent = state.playing ? "暂停" : "播放";

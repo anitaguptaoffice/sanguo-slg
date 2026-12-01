@@ -26,19 +26,19 @@ export function supportsFirstCityPersisted(gateway: unknown): gateway is FirstCi
 }
 
 export function formatFirstCityProbeStatus(knowledge: FirstCityKnowledge): string {
-  if (knowledge.unavailable) return "首城本地证据不可用；未调用 v1 建城，也未进入主城。";
+  if (knowledge.unavailable) return "暂时无法读取建城进度，请重新查询。";
   const terminal = knowledge.records.find(record => record.state.kind === "succeeded");
   if (terminal) {
     return "首城已创建，正在进入主城。";
   }
   if (knowledge.head?.kind === "empty") {
-    return "V2 发现已完成（durable head 为空）。这不代表可提交建城、服务端已激活或已进入游戏。";
+    return "尚无建城申请，请填写城名和位置。";
   }
-  if (knowledge.incomplete) return "首城证据不完整；请保留本地记录，勿重复自动提交。";
+  if (knowledge.incomplete) return "建城进度尚未确认，请先查询结果。";
   if (knowledge.head?.kind === "command" && knowledge.records[0]?.state.kind === "pending") {
-    return "探测到未完成首城命令；Continue/Submit 须在其他显式步骤中操作。";
+    return "你有一份待处理的建城申请，请点击继续建城。";
   }
-  return "V2 发现往返已完成；当前无自动建城或进服。";
+  return "已读取建城进度。";
 }
 
 export async function ensureFirstCitySession(

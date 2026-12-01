@@ -81,9 +81,9 @@ const QUEST_STATE_LABEL: Record<number, string> = {
   4: "已完成",
 };
 
-export function itemLabel(itemCfgId: number | undefined): string {
-  if (!itemCfgId) return "?";
-  return ITEM_LABEL[itemCfgId] ?? CATALOG_ITEM_LABEL[itemCfgId] ?? `道具#${itemCfgId}`;
+export function itemLabel(itemCfgId: number | undefined, fallback?: string): string {
+  if (!itemCfgId) return fallback ?? "?";
+  return ITEM_LABEL[itemCfgId] ?? CATALOG_ITEM_LABEL[itemCfgId] ?? fallback ?? `道具#${itemCfgId}`;
 }
 
 export function questStateLabel(state: number | undefined): string {

@@ -5,8 +5,7 @@ import { captureActor } from "@/net/actorContext";
 import { openCenterPanel, toggleCenterPanel, captureCenterPanelIntent } from "@/ui/centerPanelForeground";
 import type { AssetLoader } from "@/engine/AssetLoader";
 import { skinPrimaryButtons } from "@/engine/artButtonSkin";
-import { clearHudBarChrome, clearToolbarBarChrome, skinHudBar, skinToolbarBar, wrapToolbarButtonsForHit } from "@/engine/artChromeSkin";
-import { skinToolbarButtons } from "@/engine/artToolbarButtonSkin";
+import "@/styles/city-hud.css";
 import { applyUiCountBadge } from "@/engine/artBadgeSkin";
 import { remountPanelFilterChips } from "@/engine/artFilterChipRuntime";
 import { mountToolbarIcons } from "@/engine/artToolbarIconSkin";
@@ -42,6 +41,7 @@ import {
 import { resolveMinimapExpandedLayoutRect } from "@/ui/worldMinimap";
 import {
   citySlotsForMode,
+  MAIN_CITY_SLOTS,
   LAYOUT_FRAME,
   STAGE_HEIGHT,
   STAGE_TOP_Y,
@@ -216,7 +216,7 @@ import {
 import { buildHudCenterTodoCounts, hudTodoSocialBadgesFromChatSummary } from "@/net/hudTodoBadges";
 import { isToolbarBadgeDeepLinkClick, setToolbarBadge, toolbarButtonLabel } from "@/ui/toolbarBadge";
 import { syncToolbarAriaExpanded } from "@/ui/toolbarAriaExpanded";
-import { isToolbarMoreDrawerOpen, syncToolbarMoreDrawer } from "@/ui/mainCityToolbarMore";
+import { bindToolbarMoreDismissal, isToolbarMoreDrawerOpen, syncToolbarMoreDrawer } from "@/ui/mainCityToolbarMore";
 import { drawWorldMinimap } from "@/ui/drawWorldMinimap";
 import { applyMinimapBattleReplayPulse } from "@/ui/minimapBattleReplayPulse";
 import { syncMinimapMarchStackBadgeClass } from "@/ui/minimapMarchStack";
@@ -272,7 +272,6 @@ import { drawBuiltSlotPlaque, drawUnbuiltSlotFoundation } from "@/engine/mainCit
 import {
   buildingBySlot,
   formatKeyBuildingHudLine,
-  formatSlotBuildingCaption,
   formatWalletGainBrief,
   hasActiveBuildingUpgrade,
 } from "@/net/hudFormat";
@@ -304,28 +303,9 @@ import {
 } from "@/net/queueCompleteFocusRing";
 import { scheduleHudResourcePulse, walletResourcePulseKeys } from "@/net/hudResourcePulse";
 
-const SLOT_LABEL: Record<string, string> = {
-  hall: "城主府",
-  farm: "农田",
-  lumber: "伐木场",
-  quarry: "采石场",
-  iron: "铁矿",
-  barracks: "军营",
-  wall: "城墙",
-  academy: "书院",
-  drill_ground: "校场",
-  inn: "客栈",
-  recruit_hall: "招贤馆",
-  market: "市场",
-  smithy: "铁匠铺",
-  workshop: "工匠作坊",
-  stable: "马厩",
-  warehouse: "仓库",
-  diplomacy: "鸿胪寺",
-  relay: "驿站",
-  beacon: "烽火台",
-  house: "民房",
-};
+const SLOT_LABEL: Record<string, string> = Object.fromEntries(
+  MAIN_CITY_SLOTS.map(slot => [slot.slot_key, slot.label]),
+);
 
 const PURPOSE_ATTACK = 1;
 const WALLET_GAIN_FLASH_MS = 2800;
@@ -347,6 +327,7 @@ export class MainCityScene implements Scene {
   private session: MainCitySession | null = null;
   private hud!: HTMLElement;
   private toolbar!: HTMLElement;
+  private disposeToolbarDrawer?: () => void;
   private militaryPanel!: HTMLElement;
   private gateway!: SceneContext["gateway"];
   private status = "";
@@ -392,6 +373,7 @@ export class MainCityScene implements Scene {
   private cityOfficePanel!: MainCityCityOfficePanel;
   private cityOfficeContext?: { current: () => boolean; version: number; busy: boolean; uncertain: boolean };
   private activeDomesticSlotKey: string | null = null;
+  private hoveredCitySlotKey: string | null = null;
   private slotOverlayRefreshAccum = 0;
   private assets!: AssetLoader;
   private getViewport!: () => LayoutViewport;
@@ -439,6 +421,10 @@ export class MainCityScene implements Scene {
   private marchClockMs = Date.now();
   private minimapEtaTickAccum = 0;
   private readonly onCanvasPointerBound = (ev: PointerEvent) => this.onCanvasPointer(ev);
+  private readonly clearSlotHover = () => {
+    this.hoveredCitySlotKey = null;
+    if (this.canvas) this.canvas.style.cursor = "";
+  };
   private readonly onCanvasWheelBound = (ev: WheelEvent) => this.onCanvasWheel(ev);
   private readonly onHudClickBound = (ev: Event) => this.onHudClick(ev);
 
@@ -529,39 +515,46 @@ export class MainCityScene implements Scene {
       listMarches: (cityId) => this.readMarchesForArrival(cityId),
       onCompletions: (reminders) => { if (currentScene()) this.applyMarchArrivalHudReminders(reminders); },
     });
-    skinHudBar(this.hud, this.assets);
-    this.toolbar = document.createElement("div");
-    this.toolbar.className = "main-city-toolbar layout-toolbar";
+    this.hud.classList.add("art-chrome-hud", "city-hud");
+    this.toolbar = document.createElement("nav");
+    this.toolbar.className = "main-city-toolbar layout-toolbar city-nav";
+    this.toolbar.setAttribute("aria-label", "主城导航");
     this.toolbar.innerHTML = `
       <div class="toolbar-scroll" data-role="toolbar-scroll">
       <div class="toolbar-scroll-inner">
-      <button type="button" data-action="toggle-city-scene" data-role="city-scene-btn" title="切换内城/外城">外城</button>
-      <button type="button" data-action="refresh" title="刷新状态">刷新</button>
+      <button type="button" data-action="toggle-queue" data-role="queue-toolbar-btn" title="建设与募兵队列"><span class="toolbar-btn-label">城务</span></button>
+      <button type="button" data-action="toggle-city-scene" data-role="city-scene-btn" title="切换内城/外城"><span class="toolbar-btn-label">外城</span></button>
       <button type="button" data-action="toggle-military" data-role="military-toolbar-btn" title="军事"><span class="toolbar-btn-label">军事</span></button>
-      <button type="button" data-action="toggle-reports" data-role="reports-toolbar-btn"><span class="toolbar-btn-label">战报</span></button>
-      <button type="button" data-action="toggle-marches" data-role="marches-toolbar-btn">行军</button>
       <button type="button" data-action="toggle-hero" title="将领"><span class="toolbar-btn-label">将领</span></button>
-      <button type="button" data-action="toggle-mail" data-role="mail-toolbar-btn" title="邮件"><span class="toolbar-btn-label">邮件</span></button>
+      <button type="button" data-action="toggle-reports" data-role="reports-toolbar-btn"><span class="toolbar-btn-label">战报</span></button>
       <button type="button" data-action="open-world-map" title="全屏世界大地图"><span class="toolbar-btn-label">大地图</span></button>
-      <button type="button" data-action="toggle-queue" data-role="queue-toolbar-btn" title="队列"><span class="toolbar-btn-label">队列</span></button>
-      <button type="button" data-action="toggle-sound" class="toolbar-sound-toggle" title="游戏音效" aria-pressed="false">音效</button>
-      <button type="button" data-action="toggle-toolbar-more" class="toolbar-chrome-btn toolbar-more-toggle" aria-expanded="false" title="更多功能">更多</button>
+      <button type="button" data-action="toggle-toolbar-more" class="toolbar-more-toggle" aria-controls="city-nav-more" aria-expanded="false" title="更多功能"><span class="toolbar-btn-label">更多</span></button>
       </div>
       </div>
-      <div class="toolbar-more-drawer hidden" data-role="toolbar-more-drawer" aria-label="更多功能">
-        <button type="button" data-action="return-server-select" title="断开当前连接并返回选服；已提交的操作不会撤销">返回选服</button>
-        <button type="button" data-action="upgrade-farm" title="升级农田">升级农田</button>
-        <button type="button" data-action="toggle-chat" data-role="chat-toolbar-btn"><span class="toolbar-btn-label">聊天</span></button>
-        <button type="button" data-action="toggle-guild" data-role="guild-toolbar-btn"><span class="toolbar-btn-label">军团</span></button>
-        <button type="button" data-action="toggle-rank">排行</button>
-        <button type="button" data-action="toggle-quest">任务</button>
-        <button type="button" data-action="toggle-daily" data-role="daily-toolbar-btn" title="日常"><span class="toolbar-btn-label">日常</span></button>
-        <button type="button" data-action="toggle-bag" title="背包"><span class="toolbar-btn-label">背包</span></button>
-        <button type="button" data-action="toggle-shop" title="商城"><span class="toolbar-btn-label">商城</span></button>
-        <button type="button" data-action="toggle-world" title="世界"><span class="toolbar-btn-label">世界</span></button>
+      <div id="city-nav-more" class="toolbar-more-drawer hidden" data-role="toolbar-more-drawer" aria-label="更多功能">
+        <section aria-label="城政"><h3>城政</h3>
+          <button type="button" data-action="toggle-quest">任务</button>
+          <button type="button" data-action="toggle-daily" data-role="daily-toolbar-btn"><span class="toolbar-btn-label">日常</span></button>
+          <button type="button" data-action="upgrade-farm">升级农田</button>
+          <button type="button" data-action="toggle-bag">背包</button>
+          <button type="button" data-action="toggle-shop">商城</button>
+        </section>
+        <section aria-label="军情与往来"><h3>军情与往来</h3>
+          <button type="button" data-action="toggle-marches" data-role="marches-toolbar-btn">行军</button>
+          <button type="button" data-action="toggle-world">城池与野地</button>
+          <button type="button" data-action="toggle-mail" data-role="mail-toolbar-btn"><span class="toolbar-btn-label">邮件</span></button>
+          <button type="button" data-action="toggle-chat" data-role="chat-toolbar-btn"><span class="toolbar-btn-label">聊天</span></button>
+          <button type="button" data-action="toggle-guild" data-role="guild-toolbar-btn"><span class="toolbar-btn-label">军团</span></button>
+          <button type="button" data-action="toggle-rank">排行</button>
+        </section>
+        <section aria-label="设置"><h3>设置</h3>
+          <button type="button" data-action="refresh">刷新状态</button>
+          <button type="button" data-action="toggle-sound" aria-pressed="false">音效</button>
+          <button type="button" data-action="return-server-select" title="断开当前连接并返回选服；已提交的操作不会撤销">返回选服</button>
+        </section>
       </div>
     `;
-    wrapToolbarButtonsForHit(this.toolbar);
+    this.disposeToolbarDrawer = bindToolbarMoreDismissal(this.toolbar);
     this.militaryPanel = document.createElement("div");
     this.militaryPanel.className = "military-panel hidden";
     this.militaryPanel.dataset.centerPanel = "military";
@@ -610,7 +603,7 @@ export class MainCityScene implements Scene {
         <ul class="queue-list military-recruit-queue hidden" data-role="military-recruit-queue-list"></ul>
         </div>
         <hr />
-        <p class="march-target-hint" data-role="march-target-hint">出征目标可从小地图空白单击或「世界」城池填入；以下坐标会记住到本次会话。</p>
+        <p class="march-target-hint" data-role="march-target-hint">在地图上选择目标，或输入出征坐标。</p>
         <div class="march-target-fields" data-role="march-target-fields">
           <label>目标 X <input type="number" data-field="to-x" value="${DEFAULT_MARCH_TARGET.x}" /></label>
           <label>目标 Y <input type="number" data-field="to-y" value="${DEFAULT_MARCH_TARGET.y}" /></label>
@@ -650,7 +643,8 @@ export class MainCityScene implements Scene {
       </div>
     `;
     const parent = ctx.layoutFrame;
-    this.slotUpgradeOverlay = new MainCitySlotUpgradeOverlay(parent);
+    parent.classList.add("main-city-frame");
+    this.slotUpgradeOverlay = new MainCitySlotUpgradeOverlay(parent.querySelector<HTMLElement>("#city-stage") ?? parent);
     this.slotUpgradeOverlay.setSlots(citySlotsForMode(this.citySceneMode));
     this.slotUpgradeOverlay.attach();
     this.domesticSlotStrip = new MainCityDomesticSlotStrip(
@@ -658,6 +652,7 @@ export class MainCityScene implements Scene {
       SLOT_LABEL,
       () => this.session,
       (slotKey) => this.activateMainCitySlot(slotKey),
+      () => this.citySceneMode,
     );
     this.domesticSlotStrip.attach();
     parent.appendChild(this.toolbar);
@@ -1114,8 +1109,6 @@ export class MainCityScene implements Scene {
       onCivicDecree: (decree, value, name) => void this.applyCityDecree(decree, value, name),
     });
     this.cityOfficePanel.mountInto(this.buildingPanel.getRoot());
-    skinToolbarBar(this.toolbar, this.assets);
-    skinToolbarButtons(this.toolbar, this.assets);
     mountToolbarIcons(this.toolbar, this.assets);
     skinPrimaryButtons(this.militaryPanel, this.assets);
     skinDefaultPanel(this.buildingPanel.getRoot(), this.assets, 380, 300);
@@ -1168,6 +1161,7 @@ export class MainCityScene implements Scene {
     this.canvas.addEventListener("pointerdown", this.onCanvasPointerBound);
     this.canvas.addEventListener("wheel", this.onCanvasWheelBound, { passive: false });
     this.canvas.addEventListener("pointermove", this.onCanvasPointerBound);
+    this.canvas.addEventListener("pointerleave", this.clearSlotHover);
     this.canvas.addEventListener("pointerup", this.onCanvasPointerBound);
     this.canvas.addEventListener("pointercancel", this.onCanvasPointerBound);
     this.hud.addEventListener("click", this.onHudClickBound);
@@ -1254,6 +1248,8 @@ export class MainCityScene implements Scene {
     this.canvas?.removeEventListener("pointerdown", this.onCanvasPointerBound);
     this.canvas?.removeEventListener("wheel", this.onCanvasWheelBound);
     this.canvas?.removeEventListener("pointermove", this.onCanvasPointerBound);
+    this.canvas?.removeEventListener("pointerleave", this.clearSlotHover);
+    this.clearSlotHover?.();
     this.canvas?.removeEventListener("pointerup", this.onCanvasPointerBound);
     this.canvas?.removeEventListener("pointercancel", this.onCanvasPointerBound);
     this.social?.detach();
@@ -1269,8 +1265,9 @@ export class MainCityScene implements Scene {
     this.buildingPanel?.detach();
     this.domesticSlotStrip?.detach();
     this.slotUpgradeOverlay?.detach();
-    if (this.hud) clearHudBarChrome(this.hud);
-    if (this.toolbar) clearToolbarBarChrome(this.toolbar);
+    this.hud?.classList.remove("city-hud", "art-chrome-hud");
+    this.layoutFrame?.classList.remove("main-city-frame");
+    this.disposeToolbarDrawer?.();
     this.toolbar?.remove();
     this.militaryPanel?.remove();
   }
@@ -1416,6 +1413,7 @@ export class MainCityScene implements Scene {
       this.slotUpgradeOverlay?.setSlots(citySlotsForMode(this.citySceneMode));
       this.slotUpgradeOverlay?.sync(this.session?.buildings, Date.now());
       this.activeDomesticSlotKey = null;
+      this.clearSlotHover?.();
       this.buildingPanel.close();
       this.domesticSlotStrip?.setSelectedSlotKey("");
       this.status = this.citySceneMode === "outer" ? "外城：资源田随官府等级扩展" : "内城：官府与功能建筑";
@@ -1766,8 +1764,8 @@ export class MainCityScene implements Scene {
       const fields = this.militaryPanel.querySelector('[data-role="march-target-fields"]');
       const highlighted = fields?.classList.contains("march-target-field-highlight");
       hintEl.textContent = highlighted
-        ? "小地图选点已填入下方目标坐标（高亮）；与世界城池点选冲突时以最后一次操作为准。"
-        : "出征目标可从小地图空白单击或「世界」城池填入；以下坐标会记住到本次会话。";
+        ? "已填入所选格点的坐标。"
+        : "在地图上选择目标，或输入出征坐标。";
     }
     const lastTroopsEl = this.militaryPanel.querySelector('[data-role="march-intel-last-troops"]');
     if (lastTroopsEl) {
@@ -1831,7 +1829,7 @@ export class MainCityScene implements Scene {
       : syncTroopRecruitFormPreview(this.militaryPanel, this.session?.wallet)?.canAfford ?? false;
     if (preparedRecruit) {
       const preview = this.militaryPanel.querySelector('[data-role="troop-recruit-preview"]');
-      if (preview) preview.textContent = "费用和耗时由服务器核定";
+      if (preview) preview.textContent = "募兵后可在队列查看进度。";
       const retry = this.militaryPanel.querySelector<HTMLButtonElement>('[data-action="retry-prepared-recruit"]');
       if (retry) {
         retry.hidden = false;
@@ -2172,6 +2170,13 @@ export class MainCityScene implements Scene {
       return;
     }
 
+    if (ev.type === "pointermove") {
+      const overMinimap = layoutPointInMinimapToggle(layout.x, layout.y, this.minimapCollapsed, this.isNarrowLayout()) ||
+        (!this.minimapCollapsed && this.pointInRect(layout, this.currentMinimapLayoutRect()));
+      this.hoveredCitySlotKey = overMinimap ? null : this.slotAtPoint(layout)?.slot_key ?? null;
+      this.canvas.style.cursor = this.hoveredCitySlotKey || overMinimap ? "pointer" : "";
+      return;
+    }
     if (ev.type !== "pointerdown") return;
 
     if (layoutPointInMinimapHeader(layout.x, layout.y, this.minimapCollapsed, this.isNarrowLayout())) {
@@ -2233,12 +2238,17 @@ export class MainCityScene implements Scene {
       return;
     }
 
-    const hits = [...citySlotsForMode(this.citySceneMode)]
-      .sort((a, b) => b.z - a.z)
-      .filter((slot) => this.pointInRect(layout, slot.hit));
-    const top = hits[0];
+    const top = this.slotAtPoint(layout);
     if (!top) return;
     this.activateMainCitySlot(top.slot_key);
+  }
+
+  private slotAtPoint(point: { x: number; y: number }): MainCitySlotDef | undefined {
+    let top: MainCitySlotDef | undefined;
+    for (const slot of citySlotsForMode(this.citySceneMode)) {
+      if (this.pointInRect(point, slot.hit) && (!top || slot.z > top.z)) top = slot;
+    }
+    return top;
   }
 
   private activateMainCitySlot(slotKey: string): void {
@@ -2258,8 +2268,9 @@ export class MainCityScene implements Scene {
     this.resetBuildSubmitState();
     this.queuePanels.clearBuildSlotHighlight();
     this.activeDomesticSlotKey = key;
+    const pressedSlot = this.domesticSlotStrip?.getStripRoot().querySelector<HTMLElement>("button:focus");
     this.buildingPanel.selectSlot(key, {
-      dismissTrigger: this.buildingDismissTrigger(),
+      dismissTrigger: pressedSlot ?? this.buildingDismissTrigger(),
     });
     this.syncCityOfficePanelForSlot(key);
     this.queuePanels.pulseQueueRowForOverlaySlot(key);
@@ -3365,14 +3376,20 @@ export class MainCityScene implements Scene {
     const btn = this.toolbar?.querySelector<HTMLButtonElement>('[data-action="toggle-sound"]');
     if (!btn) return;
     const muted = getSoundEngine().isMuted();
-    btn.textContent = muted ? "静音" : "音效";
-    btn.setAttribute("aria-pressed", muted ? "true" : "false");
+    btn.textContent = muted ? "音效关闭" : "音效开启";
+    btn.setAttribute("aria-label", "播放游戏音效");
+    btn.setAttribute("aria-pressed", muted ? "false" : "true");
     btn.title = muted ? "点击开启音效" : "点击静音";
   }
 
   private renderHud(): void {
-    const sceneBtn = this.toolbar?.querySelector<HTMLElement>('[data-role="city-scene-btn"]');
-    if (sceneBtn) sceneBtn.textContent = this.citySceneMode === "inner" ? "外城" : "内城";
+    const sceneBtn = this.toolbar?.querySelector<HTMLButtonElement>('[data-role="city-scene-btn"]');
+    const sceneLabel = sceneBtn?.querySelector(".toolbar-btn-label");
+    const destination = this.citySceneMode === "inner" ? "外城" : "内城";
+    if (sceneLabel && sceneBtn) {
+      sceneLabel.textContent = destination;
+      sceneBtn.setAttribute("aria-label", `切换至${destination}`);
+    }
     if (!this.sceneActive) return;
     const s = this.session;
     const now = Date.now();
@@ -3382,13 +3399,23 @@ export class MainCityScene implements Scene {
     const p = s?.player;
     const troopHint = s?.garrisonStatus === "ready" ? formatTroopStacks(s.cityTroops) : "待同步";
     const resourceStripExpanded = readHudResourceStripExpanded(this.hud);
+    const resourceStripFocused = document.activeElement === this.hud.querySelector('[data-role="hud-resources"]');
     this.hud.replaceChildren();
     const crest = document.createElement("span");
     crest.className = "hud-city-crest";
-    crest.textContent = `${s?.cityName ?? "主城"} · ${p?.display_name ?? "君主"} Lv${p?.level ?? 1}`;
+    const mode = document.createElement("span");
+    mode.className = "hud-city-mode";
+    mode.textContent = this.citySceneMode === "inner" ? "内城" : "外城";
+    const name = document.createElement("strong");
+    name.textContent = s?.cityName ?? "主城";
+    const ruler = document.createElement("span");
+    ruler.className = "hud-city-ruler";
+    ruler.textContent = `${p?.display_name ?? "君主"} · Lv${p?.level ?? 1}`;
+    crest.append(mode, name, ruler);
     crest.title = formatKeyBuildingHudLine(s?.buildings, SLOT_LABEL, ["hall", "farm"], now);
     this.hud.appendChild(crest);
     appendHudResourceStrip(this.hud, s?.wallet, this.assets, s?.productionRates);
+    if (resourceStripFocused) this.hud.querySelector<HTMLElement>('[data-role="hud-resources"]')?.focus({ preventScroll: true });
     this.syncSoundToggleUi();
     restoreHudResourceStripExpanded(this.hud, resourceStripExpanded);
     this.appendHudCenterTodoBadge();
@@ -4083,7 +4110,9 @@ export class MainCityScene implements Scene {
 
     // HUD / toolbar chrome is DOM-only (ART-CHROME-006); canvas leaves top/bottom clear.
 
-    const bg = this.assets.getImageForAsset("mc.bg.plateau.v1");
+    const bg = this.citySceneMode === "inner"
+      ? this.assets.getImageForAsset("mc.bg.courtyard.v1") ?? this.assets.getImageForAsset("mc.bg.plateau.v1")
+      : this.assets.getImageForAsset("mc.bg.plateau.v1");
     if (bg) {
       c2d.drawImage(bg.img, 0, STAGE_TOP_Y, LAYOUT_FRAME.w, STAGE_HEIGHT);
     } else {
@@ -4134,31 +4163,29 @@ export class MainCityScene implements Scene {
     building?: CityBuilding,
   ): void {
     const assetId = slot.asset_id ?? `mc.building.${slot.slot_key}.v1`;
-    const tier = buildingTier(building?.level ?? 0);
-    const pack = building
-      ? this.assets.getImageForAsset(`${assetId}.lv${tier}`) ?? this.assets.getImageForAsset(assetId)
-      : undefined;
     const { display, ground_anchor: ga } = slot;
+    const level = building?.level ?? 0;
+    const constructing = (building?.upgrade_finish_at_ms ?? 0) > Date.now();
+    const selected = this.hoveredCitySlotKey === slot.slot_key ||
+      this.domesticSlotStrip?.getSelectedSlotKey() === slot.slot_key;
+    if (level <= 0) {
+      drawUnbuiltSlotFoundation(c2d, display.x, display.y, display.w, display.h, slot.label, selected, constructing);
+      return;
+    }
+    const tier = buildingTier(level);
+    // The original low-level paintings have distinctive materials and architecture.
+    const base = this.assets.getImageForAsset(assetId);
+    const pack = (tier === 1 ? base : undefined) ?? this.assets.getImageForAsset(`${assetId}.lv${tier}`) ?? base;
     if (pack) {
       const anchor = pack.meta.anchor;
-      const ax = pack.meta.anchor_unit === "normalized" ? anchor.x * display.w : anchor.x;
-      const ay = pack.meta.anchor_unit === "normalized" ? anchor.y * display.h : anchor.y;
+      const ax = display.w * (pack.meta.anchor_unit === "normalized" ? anchor.x : anchor.x / pack.meta.display_size.w);
+      const ay = display.h * (pack.meta.anchor_unit === "normalized" ? anchor.y : anchor.y / pack.meta.display_size.h);
       const topX = display.x + ga.x - ax;
       const topY = display.y + ga.y - ay;
       c2d.drawImage(pack.img, topX, topY, display.w, display.h);
-    } else {
-      drawUnbuiltSlotFoundation(c2d, display.x, display.y, display.w, display.h, slot.label);
     }
-    const now = Date.now();
-    const caption = formatSlotBuildingCaption(
-      slot.slot_key,
-      slot.label,
-      building,
-      now,
-    );
-    if (building && (building.level ?? 0) > 0) {
-      drawBuiltSlotPlaque(c2d, display.x, display.y, display.w, caption.title);
-    }
+    const plaqueX = display.x + display.w * (slot.slot_key === "wall" ? 0.87 : 0.5);
+    drawBuiltSlotPlaque(c2d, plaqueX, display.y + display.h - 12, slot.label, level, selected, constructing);
   }
 
   private updateChatToolbarBadge(unreadCount: number): void {

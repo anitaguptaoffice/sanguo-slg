@@ -358,7 +358,7 @@ export class WorldPanels {
     el.dataset.centerPanel = "world";
     el.innerHTML = `
       ${productPanelHeaderHtml("世界")}
-      <p class="world-panel-hint" data-role="world-hint">玩家城池与坐标（非大地图）；点选可将坐标填入出征目标，并在下方信息卡扫读格点上下文。</p>
+      <p class="world-panel-hint" data-role="world-hint">选择城池查看详情，或将坐标设为出征目标。</p>
       <aside class="world-tile-info ${WORLD_TILE_INFO_CARD_CLASS} hidden" data-role="world-tile-info" aria-live="polite">
         <h4>格点信息</h4>
         <p class="world-tile-info-state hidden" data-role="world-tile-info-state"></p>

@@ -500,10 +500,9 @@ export class ContentPanels {
     this.syncBagReturnHeroButton();
     const hint = this.bagPanel.querySelector('[data-role="bag-hint"]');
     if (hint) {
-      const cat = link.bagCategory && link.bagCategory !== "all" ? `分类=${link.bagCategory} · ` : "";
       hint.textContent = highlightItemId > 0
-        ? `${cat}高亮 item_cfg_id=${highlightItemId}；「刷新背包」经 content.v1.ListPlayerBag 拉服务端全量。`
-        : "暂无养成消耗品；「刷新背包」经 content.v1.ListPlayerBag 拉服务端全量。";
+        ? `已选中${itemLabel(highlightItemId, "所需道具")}，可在下方查看持有数量。`
+        : "暂无养成消耗品。";
     }
     this.syncBagOpenSourceTag();
     void this.refreshBag().then(() => {
@@ -795,7 +794,7 @@ export class ContentPanels {
     el.innerHTML = `
       ${productPanelHeaderHtml("背包")}
       <span class="bag-open-source-tag hidden" data-role="bag-open-source-tag" hidden></span>
-      <p data-role="bag-hint">「刷新背包」拉取服务端全量；任务领奖后刷新权威背包与钱包，重复回复不叠加奖励。</p>
+      <p data-role="bag-hint">选择道具和使用数量。</p>
       <label>道具
         <select data-field="item-id"></select>
       </label>
@@ -809,7 +808,7 @@ export class ContentPanels {
         <button type="button" class="art-btn-primary art-btn-primary-full" data-action="use-item-batch">批量使用勾选格</button>
       </div>
       <p class="panel-feedback bag-panel-feedback" data-role="bag-use-capability" aria-live="polite" hidden></p>
-      <p class="bag-batch-hint" data-role="bag-batch-hint">同道具可多格勾选，逐次调用 UseConsumable×1 并汇总结果。</p>
+      <p class="bag-batch-hint" data-role="bag-batch-hint">勾选同种道具的多个格子，可从每格各使用一个。</p>
       <div class="bag-category-tabs" data-role="bag-category-tabs" role="tablist"></div>
       <div class="panel-scroll-body" data-role="bag-scroll">
         <ul class="bag-list" data-role="bag-list"></ul>
@@ -947,10 +946,7 @@ export class ContentPanels {
       const li = document.createElement("li");
       li.className = "bag-stack-row";
       if (row.item_cfg_id) li.setAttribute("data-item-cfg-id", String(row.item_cfg_id));
-      const { idCell, name } = formatBagStackRowLabel(row);
-      const idSpan = document.createElement("span");
-      idSpan.className = "bag-stack-id";
-      idSpan.textContent = idCell;
+      const { name } = formatBagStackRowLabel(row);
       const nameSpan = document.createElement("span");
       nameSpan.className = "bag-stack-name";
       nameSpan.textContent = name;
@@ -971,7 +967,6 @@ export class ContentPanels {
       const qtySpan = document.createElement("span");
       qtySpan.className = "bag-stack-qty";
       qtySpan.textContent = formatBagStackQty(row.quantity);
-      li.appendChild(idSpan);
       li.appendChild(nameSpan);
       li.appendChild(qtySpan);
       const summary = formatBagItemCfgSummary(row);
@@ -1129,7 +1124,7 @@ export class ContentPanels {
       ul.appendChild(li);
       const opt = document.createElement("option");
       opt.value = String(o.offer_id ?? 0);
-      opt.textContent = `#${o.offer_id} ${itemLabel(o.item_cfg_id)}`;
+      opt.textContent = `${itemLabel(o.item_cfg_id, "商品")} ×${o.quantity_per_purchase ?? 1}`;
       sel.appendChild(opt);
     }
     const stillVisible = visible.some((o) => o.offer_id === this.selectedOfferId);
@@ -1274,7 +1269,7 @@ export class ContentPanels {
       this.bagListLoading = false;
       this.bagListError = null;
       this.renderBagList();
-      this.onStatus(`背包 ${stacks.length} 种道具（content.v1）`);
+      this.onStatus(`背包共 ${stacks.length} 种道具`);
     } catch (e) {
       if (!current()) return;
       this.bagListLoading = false;
@@ -1663,7 +1658,7 @@ export class ContentPanels {
     sel.replaceChildren(...[...ids].sort((a, b) => a - b).map(id => {
       const option = document.createElement("option");
       option.value = String(id);
-      option.textContent = `${id} ${itemLabel(id)} · 持有 ${bagStackQuantity(bag, id)}`;
+      option.textContent = `${itemLabel(id, "道具")} · 持有 ${bagStackQuantity(bag, id)}`;
       return option;
     }));
     sel.value = String(this.selectedItemId);

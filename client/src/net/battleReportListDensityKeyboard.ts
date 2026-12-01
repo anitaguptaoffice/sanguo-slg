@@ -33,8 +33,7 @@ export function isBattleReportListKeyboardNavEnabled(root: HTMLElement): boolean
 }
 
 export function formatBattleReportListDensityTitleLine(r: BattleReportSummary): string {
-  const id = r.report_id ?? "?";
-  return `#${id} · ${formatBattleReportFoeWithoutCoord(r)}`;
+  return formatBattleReportFoeWithoutCoord(r);
 }
 
 export function formatBattleReportListDensityTimestampLine(r: BattleReportSummary): string {

@@ -23,8 +23,9 @@ it.each(["on", "off", "missing-image", "missing-metadata"])("keeps troop-scan te
   } as unknown as AssetLoader);
   try {
     const cells = () => [...root.querySelectorAll('.battle-report-troop-scan td')];
-    const text = ["攻方玩家#1001", "步兵 194", "守方", "弓兵 37、步兵 111"];
+    const text = ["攻方", "步兵 194", "守方", "弓兵 37、步兵 111"];
     expect(cells().map(el => el.textContent)).toEqual(text);
+    expect(root.textContent).not.toMatch(/玩家\s*#\s*1001/);
     expect(getComputedStyle(root.querySelector('.battle-report-troop-scan')!).fontSize).toBe("14px");
     for (const cell of cells()) {
       expect(getComputedStyle(cell).color).toBe("rgb(232, 220, 200)");

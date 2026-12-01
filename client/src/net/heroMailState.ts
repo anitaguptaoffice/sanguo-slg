@@ -64,6 +64,7 @@ const HERO_TEMPLATE_LABEL: Record<number, string> = {
   1038: "孙策",
   1039: "孙坚",
   1040: "貂蝉",
+  9900: "君主",
 };
 
 export const HERO_RECRUIT_SCROLL_ID = 2004;
@@ -219,8 +220,7 @@ export type MailRow = {
 };
 
 export function heroTemplateLabel(templateCfgId: number | undefined): string {
-  if (!templateCfgId) return "?";
-  return HERO_TEMPLATE_LABEL[templateCfgId] ?? `将领#${templateCfgId}`;
+  return (templateCfgId && HERO_TEMPLATE_LABEL[templateCfgId]) || "无名将领";
 }
 
 export function mailStatusLabel(status: number | undefined): string {

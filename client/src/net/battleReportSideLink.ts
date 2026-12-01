@@ -45,7 +45,7 @@ function playerLabel(
 ): string {
   const trimmed = displayName?.trim();
   if (trimmed) return trimmed;
-  if (playerId && playerId > 0) return `玩家#${playerId}`;
+  if (playerId && playerId > 0) return "领主部队";
   return "—";
 }
 
@@ -84,7 +84,7 @@ function formatSideLine(
 ): string {
   if (!summary) return `${role}：—`;
   if (side === "defender" && !summary.defender_player_id && summary.defender_city_id) {
-    return `${role}：城池#${summary.defender_city_id} · ${sideTemplateLabel(summary, side, detail)}`;
+    return `${role}：城内守军 · ${sideTemplateLabel(summary, side, detail)}`;
   }
   const pid =
     side === "attacker" ? summary.attacker_player_id : summary.defender_player_id;

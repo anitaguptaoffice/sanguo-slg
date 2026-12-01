@@ -146,25 +146,27 @@ describe("WorldMapScene", () => {
       return { tiles: [], marches, provinces: [] };
     });
     const fillText = vi.mocked(ctx.fillText as CanvasRenderingContext2D["fillText"]);
-    const markerX = () => {
+    const markerX = (phase: string) => {
       fillText.mockClear();
       frame!(0);
       const [eta, x, y] = fillText.mock.calls.find(([label]) => /^\d+:\d{2}$/.test(label))!;
-      const width = eta.length * 7 + 8;
+      const timerWidth = eta.length * 7 + 10;
+      const labelWidth = phase.length * 7 + 10;
+      expect(fillText).toHaveBeenCalledWith(phase, x - (timerWidth + labelWidth) / 2, y);
       expect(ctx.lineTo).toHaveBeenCalledWith(x, y - 27);
-      expect(ctx.fillRect).toHaveBeenCalledWith(x - width / 2, y - 13, width, 17);
+      expect(ctx.fillRect).toHaveBeenCalledWith(x - timerWidth / 2 - labelWidth, y - 13, timerWidth + labelWidth, 18);
       return x;
     };
     try {
       scene.open(60, 60);
       await vi.advanceTimersByTimeAsync(1000);
-      const leaving = markerX();
+      const leaving = markerX("出征");
       await vi.advanceTimersByTimeAsync(2000);
-      expect(markerX()).toBeGreaterThan(leaving);
+      expect(markerX("出征")).toBeGreaterThan(leaving);
       await vi.advanceTimersByTimeAsync(1000);
-      const turnaround = markerX();
+      const turnaround = markerX("返城");
       await vi.advanceTimersByTimeAsync(1000);
-      expect(markerX()).toBeLessThan(turnaround);
+      expect(markerX("返城")).toBeLessThan(turnaround);
       await vi.advanceTimersByTimeAsync(1000);
       expect(parent.querySelector('[data-role="world-map-status"]')?.textContent).toContain("行军 0 条");
       expect(gateway.getWorldViewport).toHaveBeenCalledTimes(3);

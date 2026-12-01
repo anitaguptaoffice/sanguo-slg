@@ -5,13 +5,14 @@ import type { GatewayPort } from "@/net/GatewayClient";
 
 // CSS/DOM contracts only: JSDOM does not measure flex layout, clipping or native input.
 const html = readFileSync("index.html", "utf8");
+const panelCss = readFileSync("src/styles/product-chrome-r2.css", "utf8");
 let panels: HeroMailPanels;
 let stylesheet: HTMLStyleElement;
 
 beforeEach(() => {
   sessionStorage.clear();
   stylesheet = document.createElement("style");
-  stylesheet.textContent = html.match(/<style>([\s\S]*?)<\/style>/)![1]!;
+  stylesheet.textContent = html.match(/<style>([\s\S]*?)<\/style>/)![1]! + panelCss;
   document.head.append(stylesheet);
 });
 afterEach(() => {
@@ -43,23 +44,17 @@ function mount(narrow: boolean, detail: boolean) {
 }
 
 describe.each([false, true])("hero panel CSS contracts, narrow=%s", narrow => {
-  it.each([false, true])("reserves roster flex space with detail=%s", detail => {
-    const { roster, recruit, capture } = mount(narrow, detail);
-    const style = getComputedStyle(roster);
-    expect(style.flexGrow).toBe("1");
-    expect(style.flexShrink).toBe("0");
-    expect(style.flexBasis).toBe("40%");
-    expect(style.minHeight).toBe("0px");
-    expect(style.overflowY).toBe("auto");
-    for (const region of [recruit, capture]) {
-      const regionStyle = getComputedStyle(region);
-      expect(regionStyle.flexShrink).toBe("1");
-      expect(regionStyle.minHeight).toBe("0px");
-      expect(regionStyle.overflowY).toBe("auto");
-      expect(regionStyle.boxSizing).toBe("border-box");
+  it.each([false, true])("keeps recruit, capture and roster in one panel scroll flow, detail=%s", detail => {
+    const { panel, roster, recruit, capture } = mount(narrow, detail);
+    expect(getComputedStyle(panel).display).toBe("block");
+    expect(getComputedStyle(panel).overflowY).toBe("auto");
+    for (const region of [recruit, capture, roster]) {
+      const style = getComputedStyle(region);
+      expect(style.height).toBe("auto");
+      expect(style.maxHeight).toBe("none");
+      expect(style.overflow).toBe("visible");
     }
-    expect(getComputedStyle(recruit).maxHeight).toBe("30%");
-    expect(getComputedStyle(capture).maxHeight).toBe("22%");
+    expect(!!(recruit.compareDocumentPosition(roster) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true);
   });
 
   it("keeps expanded capture bodies in normal flow inside the scroll region", () => {

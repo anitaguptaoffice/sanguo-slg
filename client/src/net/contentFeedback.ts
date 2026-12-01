@@ -74,7 +74,7 @@ export function formatShopOfferListLine(o: ShopOfferRow, priceText: string): str
         : "";
   const sold = o.sold_out ? " · 售罄" : "";
   return (
-    `#${o.offer_id} ${o.shelf_name ?? ""} → ${itemLabel(o.item_cfg_id)}×${o.quantity_per_purchase ?? 1} · ${priceText}` +
+    `${o.shelf_name ? o.shelf_name + " · " : ""}${itemLabel(o.item_cfg_id, "商品")}×${o.quantity_per_purchase ?? 1} · ${priceText}` +
     sold +
     limitHint
   );

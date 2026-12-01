@@ -1,4 +1,5 @@
 import type { AssetLoader } from "@/engine/AssetLoader";
+import { MARCH_PHASE_MARCHING, MARCH_PHASE_RETURNING } from "@/net/marchArrival";
 import type { GatewayPort } from "@/net/GatewayClient";
 import type { MainCitySession } from "@/net/bootstrapSession";
 import {
@@ -94,6 +95,12 @@ type TileDetail = {
   distance_from_capital: number;
 };
 
+function textForMarkup(value: string): string {
+  const span = document.createElement("span");
+  span.textContent = value;
+  return span.innerHTML;
+}
+
 const MAP_SIZE = 500;
 const FETCH_DELAY_MS = 140;
 
@@ -131,40 +138,46 @@ export class WorldMapScene {
     this.layer.dataset.role = "world-map-layer";
     this.layer.innerHTML = `
       <div class="world-map-header world-map-header-bar" data-role="world-map-header">
-        <strong>世界大地图</strong>
-        <span class="world-map-coords" data-role="world-map-coords"></span>
-        <label>X <input type="number" min="0" max="499" data-field="jump-x" /></label>
-        <label>Y <input type="number" min="0" max="499" data-field="jump-y" /></label>
-        <button type="button" data-action="world-map-jump">跳转</button>
-        <select data-field="province" aria-label="州郡跳转"><option value="">州郡</option></select>
-        <button type="button" data-action="world-map-home">回到主城</button>
-        <button type="button" data-action="world-map-zoom-in">放大</button>
-        <button type="button" data-action="world-map-zoom-out">缩小</button>
-        <button type="button" data-action="world-map-close">返回主城</button>
+        <div class="map-heading"><strong>世界地图</strong><span class="world-map-coords" data-role="world-map-coords"></span></div>
+        <form class="map-search">
+          <select data-field="province" aria-label="选择州郡"><option value="">州郡</option></select>
+          <label>横 <input aria-label="横坐标" type="number" min="0" max="499" required data-field="jump-x" /></label>
+          <label>纵 <input aria-label="纵坐标" type="number" min="0" max="499" required data-field="jump-y" /></label>
+          <button type="submit" data-action="world-map-jump">定位</button>
+        </form>
+        <div class="map-view-actions">
+          <button type="button" data-action="world-map-home">定位主城</button>
+          <button type="button" data-action="world-map-zoom-out" aria-label="缩小">−</button>
+          <button type="button" data-action="world-map-zoom-in" aria-label="放大">＋</button>
+          <button type="button" data-action="world-map-close">返回主城</button>
+        </div>
       </div>
       <div class="world-map-canvas-wrap" data-role="world-map-canvas-wrap">
         <canvas data-role="world-map-canvas"></canvas>
       </div>
-      <div class="world-map-status world-map-status-line" data-role="world-map-status"></div>
-      <div class="world-map-legend world-map-legend-bar">
-        <span><i class="world-map-legend-swatch" data-legend-color="#8fbf5f"></i>平地</span>
-        <span><i class="world-map-legend-swatch" data-legend-color="#3f7a45"></i>森林</span>
-        <span><i class="world-map-legend-swatch" data-legend-color="#8a8070"></i>山地</span>
-        <span><i class="world-map-legend-swatch" data-legend-color="#4f8fbf"></i>湖泊</span>
-        <span><i class="world-map-legend-swatch" data-legend-color="#d8c07a"></i>荒漠</span>
-        <span><i class="world-map-legend-swatch" data-legend-color="#5f6f4f"></i>沼泽</span>
-        <span><i class="world-map-legend-swatch" data-legend-color="#c8a24a"></i>城池</span>
-        <span><i class="world-map-legend-swatch" data-legend-color="#c0392b"></i>黄巾</span>
+      <div class="map-footer">
+        <div class="world-map-status world-map-status-line" data-role="world-map-status"></div>
+        <div class="world-map-legend world-map-legend-bar">
+          ${[0, 1, 4, 3, 5, 6, 2, 7].map(id =>
+            `<span><i class="world-map-legend-swatch" style="background:${terrainFill(id)}"></i>${terrainLabel(id)}</span>`,
+          ).join("")}
+          <span><i class="world-map-legend-swatch world-map-huangjin-swatch"></i>黄巾</span>
+        </div>
       </div>
-      <aside class="world-map-detail hidden" data-role="world-map-detail"></aside>
+      <aside class="world-map-detail world-map-detail-card hidden" data-role="world-map-detail"></aside>
     `;
     this.canvas = this.layer.querySelector('[data-role="world-map-canvas"]') as HTMLCanvasElement;
     this.detail = this.layer.querySelector('[data-role="world-map-detail"]') as HTMLElement;
     this.statusEl = this.layer.querySelector('[data-role="world-map-status"]') as HTMLElement;
     this.provinceSelect = this.layer.querySelector('[data-field="province"]') as HTMLSelectElement;
-    this.applyBaseStyles();
     this.parent.appendChild(this.layer);
 
+    this.layer.querySelector("form")!.addEventListener("submit", event => {
+      event.preventDefault();
+      const x = this.layer.querySelector<HTMLInputElement>('[data-field="jump-x"]')!.valueAsNumber;
+      const y = this.layer.querySelector<HTMLInputElement>('[data-field="jump-y"]')!.valueAsNumber;
+      if (Number.isInteger(x) && Number.isInteger(y)) this.jumpTo(x, y);
+    });
     this.layer.addEventListener("click", this.onClick);
     this.canvas.addEventListener("pointerdown", this.onPointerDown);
     this.canvas.addEventListener("pointermove", this.onPointerMove);
@@ -196,6 +209,9 @@ export class WorldMapScene {
     this.camera = clampCamera({ centerX, centerY, zoom: this.camera.zoom }, MAP_SIZE);
     this.layer.classList.remove("hidden");
     this.selected = null;
+    this.layer.querySelector<HTMLInputElement>('[data-field="jump-x"]')!.value = String(Math.round(this.camera.centerX));
+    this.layer.querySelector<HTMLInputElement>('[data-field="jump-y"]')!.value = String(Math.round(this.camera.centerY));
+    delete this.statusEl.dataset.loadedTiles;
     this.hideDetail();
     this.resizeCanvas();
     this.requestRender();
@@ -231,46 +247,6 @@ export class WorldMapScene {
     this.hideDetail();
   }
 
-  private applyBaseStyles(): void {
-    const header = this.layer.querySelector('[data-role="world-map-header"]') as HTMLElement;
-    const wrap = this.layer.querySelector('[data-role="world-map-canvas-wrap"]') as HTMLElement;
-    const legend = this.layer.querySelector(".world-map-legend") as HTMLElement;
-    this.layer.style.cssText =
-      "position:absolute;inset:0;z-index:40;display:flex;flex-direction:column;gap:6px;padding:10px;" +
-      "background:#171410;color:#e8dcc8;font:13px/1.4 system-ui,sans-serif;";
-    header.style.cssText =
-      "display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:6px 8px;" +
-      "background:#241d16;border:1px solid #4a3c2a;border-radius:6px;";
-    header.querySelectorAll("input,select,button").forEach((el) => {
-      (el as HTMLElement).style.cssText =
-        "background:#1a1510;color:#e8dcc8;border:1px solid #5a4a34;border-radius:4px;padding:2px 6px;";
-    });
-    header.querySelectorAll("input").forEach((el) => {
-      (el as HTMLInputElement).style.width = "56px";
-    });
-    wrap.style.cssText = "position:relative;flex:1;min-height:0;border:1px solid #4a3c2a;border-radius:6px;overflow:hidden;";
-    this.canvas.style.cssText = "display:block;width:100%;height:100%;cursor:grab;touch-action:none;";
-    this.statusEl.style.cssText = "min-height:18px;color:#c8b795;";
-    legend.style.cssText = "display:flex;flex-wrap:wrap;gap:10px;color:#c8b795;font-size:12px;";
-    legend.querySelectorAll("i.world-map-legend-swatch").forEach((el) => {
-      const swatch = el as HTMLElement;
-      const fill = swatch.dataset.legendColor ?? "#888888";
-      swatch.style.display = "inline-block";
-      swatch.style.width = "10px";
-      swatch.style.height = "10px";
-      swatch.style.marginRight = "3px";
-      swatch.style.borderRadius = "2px";
-      swatch.style.verticalAlign = "middle";
-      swatch.style.background = fill;
-      swatch.style.border = "1px solid rgba(0,0,0,0.28)";
-      swatch.style.boxShadow = "inset 0 0 0 1px rgba(255,255,255,0.15)";
-    });
-    this.detail.style.cssText =
-      "position:absolute;right:16px;top:64px;width:min(280px,calc(100% - 32px));max-height:min(70%,calc(100% - 80px));overflow:auto;padding:10px;" +
-      "background:#241d16ee;border:1px solid #6a5538;border-radius:8px;box-shadow:0 6px 18px #0008;";
-    this.detail.classList.add("world-map-detail-card");
-  }
-
   private onResize = (): void => {
     if (!this.opened) return;
     this.resizeCanvas();
@@ -302,12 +278,6 @@ export class WorldMapScene {
       case "world-map-home": {
         const session = this.deps.getSession();
         if (session) this.jumpTo(session.cityX ?? 60, session.cityY ?? 60);
-        break;
-      }
-      case "world-map-jump": {
-        const x = Number((this.layer.querySelector('[data-field="jump-x"]') as HTMLInputElement).value);
-        const y = Number((this.layer.querySelector('[data-field="jump-y"]') as HTMLInputElement).value);
-        if (Number.isFinite(x) && Number.isFinite(y)) this.jumpTo(x, y);
         break;
       }
       case "world-map-zoom-in":
@@ -446,13 +416,14 @@ export class WorldMapScene {
         this.provinces = reply.provinces;
         this.fillProvinceSelect();
       }
+      this.statusEl.dataset.loadedTiles = String(reply.tiles?.length ?? 0);
       this.setStatus(
-        `${terrainLabel(this.tiles.get(`${Math.round(this.camera.centerX)}:${Math.round(this.camera.centerY)}`)?.terrain ?? -1)} · 中心 (${Math.round(this.camera.centerX)}, ${Math.round(this.camera.centerY)}) · 已载入 ${this.tiles.size} 格 · 行军 ${this.marches.length} 条`,
+        `${terrainLabel(this.tiles.get(`${Math.round(this.camera.centerX)}:${Math.round(this.camera.centerY)}`)?.terrain ?? -1)} · 行军 ${this.marches.length} 条`,
       );
       this.requestRender();
-    } catch (error) {
+    } catch {
       if (generation === this.fetchGeneration) {
-        this.setStatus(`世界视口加载失败：${error instanceof Error ? error.message : String(error)}`);
+        this.setStatus("地图载入失败，移动地图或重新定位即可重试。");
       }
     }
     if (this.opened && generation === this.fetchGeneration && this.fetchTimer == null) {
@@ -516,39 +487,39 @@ export class WorldMapScene {
       const detail = (await gateway.getWorldTileDetail(x, y)) as TileDetail;
       if (this.selected?.x !== x || this.selected?.y !== y) return;
       this.showDetail(detail);
-    } catch (error) {
-      this.setStatus(`格点详情加载失败：${error instanceof Error ? error.message : String(error)}`);
+    } catch {
+      if (this.selected?.x === x && this.selected?.y === y) this.setStatus("暂时无法读取此地详情，请重新选择。");
     }
   }
 
   private showSpecialCityDetail(city: SpecialCityMarker): void {
     const types = ["", "县城", "郡城", "州城", "都城"];
-    const owner = city.owner_guild_id > 0 ? (city.owner_guild_name || `盟#${city.owner_guild_id}`) : "中立";
+    const owner = city.owner_guild_id > 0 ? (city.owner_guild_name || "已被联盟占领") : "中立";
     const elite = city.unit_name ? ` · 精锐 ${city.unit_name}` : "";
     this.detail.innerHTML = `
-      <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
-        <strong style="color:#ffe1a0">${types[city.city_type] ?? "名城"} · ${city.name}</strong>
-        <button type="button" data-action="world-map-detail-close" style="background:none;border:none;color:#c8b795;cursor:pointer;">×</button>
+      <div class="world-map-detail-head">
+        <strong>${types[city.city_type] ?? "名城"} · ${textForMarkup(city.name)}</strong>
+        <button type="button" data-action="world-map-detail-close" class="world-map-detail-close" aria-label="关闭">×</button>
       </div>
-      <p>坐标 (${city.x}, ${city.y}) · 归属：${owner}</p>
-      <p>守军 ${city.garrison} · 守将 ${city.hero_name || "未知"}${elite}</p>
-      <p style="color:#e8a87c">名城国战：胜利后由攻方联盟占领并解锁地域精锐。</p>
+      <p>坐标 (${city.x}, ${city.y}) · 归属：${textForMarkup(owner)}</p>
+      <p>守军 ${city.garrison} · 守将 ${textForMarkup(city.hero_name || "未知")}${textForMarkup(elite)}</p>
+      <p class="world-map-detail-tip">名城国战：胜利后由攻方联盟占领并解锁地域精锐。</p>
       ${city.locked
-        ? `<p style="color:#e8a87c">${city.lock_reason || `需世界阶段 ${city.min_phase}`}</p>`
-        : `<button type="button" data-action="world-map-march" style="width:100%;margin-top:6px;background:#6a4f2a;color:#f4e6c8;border:1px solid #a07c46;border-radius:4px;padding:4px;">出征名城 (${city.x}, ${city.y})</button>`}
+        ? `<p class="world-map-detail-tip">${textForMarkup(city.lock_reason || `需世界阶段 ${city.min_phase}`)}</p>`
+        : `<button type="button" data-action="world-map-march" class="world-map-detail-btn world-map-detail-btn--primary">出征名城 (${city.x}, ${city.y})</button>`}
     `;
     this.detail.classList.remove("hidden");
     const close = this.detail.querySelector('[data-action="world-map-detail-close"]');
     close?.addEventListener("click", () => this.hideDetail());
   }
 
-  private renderTileActionButton(spec: WorldMapTileActionSpec, tileX: number, tileY: number): string {
+  private renderTileActionButton(spec: WorldMapTileActionSpec): string {
     const dataAction = worldMapActionDataAction(spec.kind);
     const purpose =
       spec.marchPurpose != null ? ` data-march-purpose="${spec.marchPurpose}"` : "";
     const className =
       spec.variant === "primary"
-        ? "world-map-detail-btn world-map-detail-btn--primary art-btn-primary art-btn-primary-full"
+        ? "world-map-detail-btn world-map-detail-btn--primary"
         : "world-map-detail-btn world-map-detail-btn--secondary";
     return `<button type="button" class="${className}" data-action="${dataAction}"${purpose}>${spec.label}</button>`;
   }
@@ -558,30 +529,31 @@ export class WorldMapScene {
     const viewer = this.deps.getSession()?.player.player_id ?? 0;
     const owner =
       tile.owner_city_id > 0
-        ? `${tile.owner_name || "未知领主"}${tile.owner_player_id === viewer ? "（己方）" : ""} · ${tile.owner_city_id}`
+        ? `${tile.owner_name || "未知领主"}${tile.owner_player_id === viewer ? "（己方）" : ""}`
         : "无主";
-    const npc = tile.npc_kind === 1 ? "黄巾营寨" : "普通野地";
+    const isCity = tile.terrain === 0;
+    const site = isCity ? "" : tile.npc_kind === 1 ? "黄巾营寨" : "普通野地";
     const ownCity = tile.owner_player_id === viewer && tile.owner_city_id > 0;
     const { primary, secondary } = buildWorldMapTileActionSpecs(detail.actions ?? [], {
       ownCity,
       npcHuangjin: tile.npc_kind === 1,
     });
+    const showActions = !isCity || detail.actions?.some(action => action !== "查看详情");
     const secondaryHtml = secondary
-      .map((spec) => this.renderTileActionButton(spec, tile.x, tile.y))
+      .map((spec) => this.renderTileActionButton(spec))
       .join("");
     this.detail.innerHTML = `
       <div class="world-map-detail-head">
-        <strong>${terrainLabel(tile.terrain)} Lv${tile.level}</strong>
+        <strong>${terrainLabel(tile.terrain)} · ${tile.level} 级</strong>
         <button type="button" class="world-map-detail-close" data-action="world-map-detail-close" aria-label="关闭">×</button>
       </div>
-      <p class="world-map-detail-meta">坐标 (${tile.x}, ${tile.y}) · ${tile.province_name || `州郡 ${tile.province_id}`}</p>
-      <p class="world-map-detail-meta">${npc} · 归属：${owner}</p>
-      <p class="world-map-detail-meta">守军档位 ${detail.garrison_tier} · 产量加成 ${detail.resource_bonus_percent}% · 距主城 ${detail.distance_from_capital}</p>
-      ${tile.npc_kind === 1 ? '<p class="world-map-detail-tip">黄巾营寨：主操作为出征讨伐，亦可先侦察。</p>' : ""}
-      <div class="world-map-detail-actions">
-        ${this.renderTileActionButton(primary, tile.x, tile.y)}
+      <p class="world-map-detail-meta">坐标 (${tile.x}, ${tile.y}) · ${textForMarkup(tile.province_name || "州郡未明")}</p>
+      <p class="world-map-detail-meta">${site ? site + " · " : ""}归属：${textForMarkup(owner)}</p>
+      <p class="world-map-detail-meta">守军等级 ${detail.garrison_tier} · 产量加成 ${detail.resource_bonus_percent}% · 距主城 ${detail.distance_from_capital}</p>
+      ${showActions ? `<div class="world-map-detail-actions">
+        ${this.renderTileActionButton(primary)}
         ${secondaryHtml ? `<div class="world-map-detail-actions-secondary">${secondaryHtml}</div>` : ""}
-      </div>
+      </div>` : ""}
     `;
     this.detail.classList.remove("hidden");
     const close = this.detail.querySelector('[data-action="world-map-detail-close"]');
@@ -699,7 +671,7 @@ export class WorldMapScene {
       ctx.fillStyle = "#ffe1a0";
       ctx.fillText(label, point.x, point.y - 33);
       if (city.owner_guild_id > 0) {
-        const owner = city.owner_guild_name || `盟#${city.owner_guild_id}`;
+        const owner = city.owner_guild_name || "已被联盟占领";
         ctx.font = "9px system-ui, sans-serif";
         const ow = (ctx.measureText?.(owner).width ?? owner.length * 6) + 8;
         ctx.fillStyle = "rgba(60,20,18,0.88)";
@@ -812,7 +784,7 @@ export class WorldMapScene {
       ctx.fillText("主城", point.x, point.y - halfH - 6);
     }
     const minLevelLabel =
-      this.camera.zoom >= MAX_ZOOM ? 1 : this.camera.zoom >= 1.5 ? 6 : 9;
+      this.camera.zoom >= MAX_ZOOM ? 1 : this.camera.zoom >= 1.5 ? 6 : Infinity;
     const selectedHere =
       this.selected?.x === tile.x && this.selected?.y === tile.y;
     if (tile.level >= minLevelLabel || selectedHere) {
@@ -874,7 +846,10 @@ export class WorldMapScene {
       const from = projectTile(interp.fromX, interp.fromY, this.camera, size);
       const to = projectTile(interp.toX, interp.toY, this.camera, size);
       const marker = projectTile(interp.x, interp.y, this.camera, size);
-      ctx.strokeStyle = "rgba(255, 209, 102, 0.85)";
+      const phase = march.phase ?? MARCH_PHASE_MARCHING;
+      const returning = phase === MARCH_PHASE_RETURNING;
+      const routeColor = returning ? "#b8ead9" : "#ffda86";
+      ctx.strokeStyle = routeColor;
       ctx.setLineDash([8, 6]);
       ctx.lineDashOffset = -dashOffset;
       ctx.beginPath();
@@ -890,13 +865,12 @@ export class WorldMapScene {
         ctx.lineTo(marker.x, marker.y);
         ctx.stroke();
       }
-      const phase = march.phase ?? 2;
       this.drawAssetAt(ctx, worldMarchAssetId(phase), marker.x, marker.y + 6, this.camera.zoom * 0.52);
       const dx = to.x - from.x;
       const dy = to.y - from.y;
       const angle = Math.atan2(dy, dx);
       ctx.setLineDash([]);
-      ctx.fillStyle = "#ffd166";
+      ctx.fillStyle = routeColor;
       ctx.beginPath();
       ctx.moveTo(marker.x + 10 * Math.cos(angle), marker.y + 10 * Math.sin(angle));
       ctx.lineTo(marker.x + 6 * Math.cos(angle + 2.6), marker.y + 6 * Math.sin(angle + 2.6));
@@ -910,10 +884,16 @@ export class WorldMapScene {
         ctx.font = "600 12px system-ui, sans-serif";
         ctx.textAlign = "center";
         ctx.textBaseline = "alphabetic";
-        const width = Math.ceil(ctx.measureText(eta).width) + 8;
-        ctx.fillStyle = "rgba(25,18,12,0.94)";
-        ctx.fillRect(marker.x - width / 2, marker.y + 14, width, 17);
-        ctx.fillStyle = "#fff0c7";
+        const timerWidth = Math.ceil(ctx.measureText(eta).width) + 10;
+        const label = returning ? "返城" : "出征";
+        const labelWidth = Math.ceil(ctx.measureText(label).width) + 10;
+        const left = marker.x - timerWidth / 2 - labelWidth;
+        ctx.fillStyle = "#192e2c";
+        ctx.fillRect(left, marker.y + 14, timerWidth + labelWidth, 18);
+        ctx.fillStyle = returning ? "#315b50" : "#813e31";
+        ctx.fillRect(left, marker.y + 14, labelWidth, 18);
+        ctx.fillStyle = "#fff4db";
+        ctx.fillText(label, left + labelWidth / 2, marker.y + 27);
         ctx.fillText(eta, marker.x, marker.y + 27);
       }
     }

@@ -1,9 +1,7 @@
 import { GATEWAY_WS_URL } from "@/config";
-import { skinPrimaryButtons } from "@/engine/artButtonSkin";
-import { skinDefaultPanel } from "@/engine/artPanelSkin";
 import type { Scene, SceneContext } from "@/engine/SceneManager";
 import { bootstrapMainCity, FIRST_CITY_REQUIRED } from "@/net/bootstrapSession";
-import { formatServerLine, parseGameServerInfo, type GameServerRow } from "@/net/socialFormat";
+import { serverStatusLabel, parseGameServerInfo, type GameServerRow } from "@/net/socialFormat";
 import { createOverlayFocusTrap, type OverlayFocusTrap } from "@/ui/overlayFocusTrap";
 import type { FirstCityKnowledge } from "@/net/firstCityKnowledge";
 import { FirstCityController } from "@/net/firstCityController";
@@ -34,6 +32,7 @@ export class ServerSelectScene implements Scene {
   readonly name = "serverSelect";
   private hud!: HTMLElement;
   private panel!: HTMLElement;
+  private landscape!: HTMLElement;
   private servers: GameServerRow[] = [];
   private selectedId = 0;
   private status = "";
@@ -70,9 +69,14 @@ export class ServerSelectScene implements Scene {
     this.firstCityProbeInFlight = false;
     this.firstCityController = null;
     this.firstCityKnowledge = null;
-    this.status = "连接网关…";
+    this.status = "正在连接服务器…";
     this.hud = ctx.hud;
     this.mountHudChrome();
+    ctx.layoutFrame.classList.add("server-entry-frame");
+    this.landscape = document.createElement("div");
+    this.landscape.className = "entry-landscape";
+    this.landscape.innerHTML = '<h1 class="entry-wordmark">热血三国</h1>';
+    ctx.layoutFrame.prepend(this.landscape);
     this.panel = document.createElement("div");
     this.panel.className = "server-select-panel product-chrome-server";
     this.panel.id = "server-select-overlay";
@@ -80,34 +84,36 @@ export class ServerSelectScene implements Scene {
     this.panel.setAttribute("aria-modal", "true");
     this.panel.setAttribute("aria-labelledby", "server-select-title");
     this.panel.innerHTML = `
-      <h2 id="server-select-title">选择游戏服</h2>
-      <p class="server-select-hint">演示账号 ${DEFAULT_LOGIN} 与个人账号分开进入</p>
+      <div class="entry-heading">
+        <h2 id="server-select-title">选择服务器</h2>
+        <button type="button" class="entry-refresh" data-action="refresh-servers">刷新列表</button>
+      </div>
       <ul class="server-list" data-role="server-list"></ul>
       <form data-role="existing-account" autocomplete="off">
-        <p>登录已有账号进入已有城池。账号在所选服还没有城池时，可在本页创建首城。</p>
-        <label>账号 <input name="login" autocomplete="off" required></label>
-        <label>密码 <input name="password" type="password" autocomplete="off" required></label>
-        <button type="submit" data-action="login-existing" disabled>登录已有账号</button>
-        <button type="button" data-action="register-account" disabled>注册新账号（不建城）</button>
+        <label>账号 <input name="login" autocomplete="username" required></label>
+        <label>密码 <input name="password" type="password" autocomplete="current-password" required></label>
+        <button type="submit" data-action="login-existing" disabled>登录并进城</button>
+        <div class="entry-alternatives">
+          <button type="button" data-action="register-account" disabled>注册新账号</button>
+          <button type="button" data-action="enter-game" disabled>进入演示账号</button>
+        </div>
       </form>
       <p data-role="registration-status" role="status"></p>
       <section class="first-city-probe" data-role="first-city-probe" hidden>
-        <p class="first-city-probe-hint">无城池账号可在本机开发网关下<strong>显式</strong>发现并提交首城意图；提交成功后会进入主城。</p>
-        <button type="button" data-action="discover-first-city" disabled>V2 首城意图发现（仅探测）</button>
+        <p class="first-city-probe-hint">为你的第一座城选择名称和位置。请重新输入密码确认。</p>
+        <button type="button" data-action="discover-first-city" disabled>准备建城</button>
         <p data-role="first-city-probe-status" role="status"></p>
         <div class="first-city-command" data-role="first-city-command" hidden>
           <label>城名 <input name="fc-name" maxlength="32" autocomplete="off"></label>
-          <label>X <input name="fc-x" type="number" min="0" max="499" value="60" autocomplete="off"></label>
-          <label>Y <input name="fc-y" type="number" min="0" max="499" value="60" autocomplete="off"></label>
-          <button type="button" data-action="submit-first-city" disabled>显式 V2 Submit</button>
-          <button type="button" data-action="continue-first-city" disabled>显式 V2 Continue</button>
-          <label>命令 UUID <input name="fc-command-id" maxlength="36" autocomplete="off"></label>
-          <button type="button" data-action="get-first-city-result" disabled>显式 GetFirstCityResult</button>
+          <label>横坐标 <input name="fc-x" type="number" min="0" max="499" value="60" autocomplete="off"></label>
+          <label>纵坐标 <input name="fc-y" type="number" min="0" max="499" value="60" autocomplete="off"></label>
+          <button type="button" data-action="submit-first-city" disabled>创建首城</button>
+          <button type="button" data-action="continue-first-city" disabled>继续建城</button>
+          <details><summary tabindex="0">查询历史建城申请</summary><label>申请凭据 <input name="fc-command-id" maxlength="36" autocomplete="off"></label>
+          <button type="button" data-action="get-first-city-result" disabled>查询建城结果</button></details>
         </div>
       </section>
-      <button type="button" data-action="refresh-servers">刷新列表</button>
-      <button type="button" class="art-btn-primary art-btn-primary-full" data-action="enter-game" disabled>进入演示账号</button>
-      <p class="server-select-status" data-role="status"></p>
+      <p class="server-select-status" role="status" data-role="status"></p>
     `;
     if ((data as { fromMainCity?: boolean } | null)?.fromMainCity === true) {
       const notice = document.createElement("p");
@@ -118,8 +124,6 @@ export class ServerSelectScene implements Scene {
     }
     this.panel.classList.add("layout-overlay-center");
     ctx.layoutFrame.appendChild(this.panel);
-    skinDefaultPanel(this.panel, ctx.assets, 560, 360);
-    skinPrimaryButtons(this.panel, ctx.assets);
     this.panel.addEventListener("click", (ev) => this.onClick(ev, ctx));
     this.panel.addEventListener("input", () => this.syncPanel());
     this.panel.querySelector("form")!.addEventListener("submit", (ev) => {
@@ -161,6 +165,8 @@ export class ServerSelectScene implements Scene {
     this.firstCityProbeInFlight = false;
     this.firstCityController = null;
     this.firstCityKnowledge = null;
+    this.landscape?.parentElement?.classList.remove("server-entry-frame");
+    this.landscape?.remove();
     this.panel?.remove();
   }
 
@@ -235,7 +241,7 @@ export class ServerSelectScene implements Scene {
     const version = ++this.listVersion;
     const current = () => this.isCurrent(lifecycle) && version === this.listVersion;
     this.listBusy = true;
-    this.status = this.connected ? "拉取服务器列表…" : "连接网关…";
+    this.status = this.connected ? "正在读取服务器列表…" : "正在连接服务器…";
     this.syncPanel();
     try {
       if (!this.connected) await this.connectGateway(gateway, lifecycle);
@@ -247,10 +253,10 @@ export class ServerSelectScene implements Scene {
       if (!this.servers.some(s => s.server_id === this.selectedId && this.canEnter(s))) {
         this.selectedId = this.servers.find(s => this.canEnter(s))?.server_id ?? 0;
       }
-      this.status = `共 ${this.servers.length} 个服`;
-    } catch (e) {
+      this.status = this.servers.length ? "" : "目前没有开放的服务器。";
+    } catch {
       if (!current()) return;
-      this.status = `${this.connected ? "拉取" : "连接"}失败: ${(e as Error).message}`;
+      this.status = "服务器连接失败，请刷新列表重试。";
       this.servers = [];
       this.selectedId = 0;
     }
@@ -268,7 +274,23 @@ export class ServerSelectScene implements Scene {
       for (const s of this.servers) {
         const li = document.createElement("li");
         const id = s.server_id ?? 0;
-        li.textContent = formatServerLine(s);
+        const name = document.createElement("strong");
+        name.textContent = s.display_name || "游戏服";
+        const state = document.createElement("span");
+        state.textContent = serverStatusLabel(s.status);
+        const select = document.createElement("button");
+        select.type = "button";
+        select.disabled = !this.canEnter(s) || this.listBusy || this.entering;
+        select.setAttribute("aria-pressed", String(id === this.selectedId));
+        const serverInfo = document.createElement("span");
+        serverInfo.append(name);
+        if (s.has_player || s.online_count != null) {
+          const detail = document.createElement("small");
+          detail.textContent = [s.has_player ? "已有角色" : "", s.online_count != null ? `约 ${s.online_count} 人在线` : ""].filter(Boolean).join(" · ");
+          serverInfo.append(detail);
+        }
+        select.append(serverInfo, state);
+        li.append(select);
         li.dataset.serverId = String(id);
         if (id === this.selectedId && this.canEnter(s)) li.classList.add("selected");
         if (!this.canEnter(s) || this.listBusy || this.entering) li.classList.add("disabled");
@@ -285,7 +307,7 @@ export class ServerSelectScene implements Scene {
     this.panel.querySelector<HTMLButtonElement>('[data-action="login-existing"]')!.disabled =
       !!enterBtn?.disabled || !login.value.trim() || !password.value;
     this.panel.querySelector<HTMLButtonElement>('[data-action="register-account"]')!.disabled =
-      this.registrationAttempted || !this.connected || this.listBusy || this.entering || !login.value.trim() || !password.value;
+      this.registrationAttempted || !this.connected || this.listBusy || this.entering;
     const refreshBtn = this.panel.querySelector<HTMLButtonElement>('[data-action="refresh-servers"]');
     if (refreshBtn) refreshBtn.disabled = this.listBusy || this.entering;
     const probe = this.panel.querySelector<HTMLElement>('[data-role="first-city-probe"]');
@@ -325,7 +347,7 @@ export class ServerSelectScene implements Scene {
     }
     if (fcCommandId) fcCommandId.disabled = this.entering || this.firstCityProbeInFlight;
     const hudBusy =
-      /^(连接|拉取|进入服)/.test(this.status) || this.status.includes("失败");
+      /^(正在|连接)/.test(this.status) || this.status.includes("失败");
     this.setHudStatus(hudBusy ? this.status : "请选择游戏服");
   }
 
@@ -335,8 +357,10 @@ export class ServerSelectScene implements Scene {
     if (li) {
       const id = Number(li.getAttribute("data-server-id"));
       if (this.servers.some(s => s.server_id === id && this.canEnter(s))) {
+        const hadFocus = li.contains(document.activeElement);
         this.selectedId = id;
         this.syncPanel();
+        if (hadFocus) this.panel.querySelector<HTMLButtonElement>(`li[data-server-id="${id}"] button`)?.focus();
       }
       return;
     }
@@ -356,10 +380,15 @@ export class ServerSelectScene implements Scene {
     if (!this.active || !this.focusTrap?.isActive() || !this.connected || this.listBusy || this.entering || this.registrationAttempted) return;
     const login = this.panel.querySelector<HTMLInputElement>('input[name="login"]')!.value.trim();
     const password = this.panel.querySelector<HTMLInputElement>('input[name="password"]')!.value;
-    if (!login || !password) return;
+    if (!login || !password) {
+      this.registrationNotice = "请填写账号和密码，再点注册新账号。";
+      this.panel.querySelector<HTMLInputElement>(login ? 'input[name="password"]' : 'input[name="login"]')?.focus();
+      this.syncPanel();
+      return;
+    }
     this.clearPassword();
     if (!permitsExistingAccountLogin(GATEWAY_WS_URL)) {
-      this.registrationNotice = "注册账号需要加密网关连接；本机开发网关除外";
+      this.registrationNotice = "请通过安全连接注册账号。";
       this.syncPanel();
       return;
     }
@@ -375,7 +404,7 @@ export class ServerSelectScene implements Scene {
         generation !== ctx.gateway.getSessionGeneration?.()) return;
       // A valid receipt confirms creation only, never an authenticated identity.
       if (/^[1-9][0-9]*$/.test(String(result?.account_id ?? ""))) {
-        this.registrationNotice = "账号已注册；本次注册未登录或建城。可重新输入密码并点击登录，登录后即可创建首城。";
+        this.registrationNotice = "账号已注册，请重新输入密码并登录，即可创建首城。";
       }
     } catch {
       // Even a failed response may follow a committed insert. Never retry or expose RPC errors.
@@ -396,7 +425,7 @@ export class ServerSelectScene implements Scene {
     this.clearPassword();
     const lifecycle = this.lifecycle;
     const generation = ctx.gateway.getSessionGeneration?.();
-    const inProgress = "首城 V2 探测进行中…";
+    const inProgress = "正在读取建城进度…";
     this.firstCityProbeInFlight = true;
     this.entering = true;
     this.firstCityProbeNotice = inProgress;
@@ -404,23 +433,23 @@ export class ServerSelectScene implements Scene {
     try {
       const result = await runFirstCityDiscoverProbe(ctx.gateway, login, password, this.selectedId, generation);
       if (!this.isCurrent(lifecycle) || generation !== ctx.gateway.getSessionGeneration?.()) {
-        this.firstCityProbeNotice = "首城 V2 探测结果尚未确认；未调用 v1 建城，也未进入主城。";
-        this.status = "首城 V2 探测未完成";
+        this.firstCityProbeNotice = "暂时无法读取建城进度，请重新查询。";
+        this.status = "";
         return;
       }
       this.firstCityController = result.controller;
       this.firstCityKnowledge = result.knowledge;
       this.firstCityProbeNotice = result.message;
-      this.status = "首城 V2 探测完成；未建城、未进主城。";
+      this.status = "";
     } catch {
       if (!this.isCurrent(lifecycle)) return;
       this.firstCityController = null;
       this.firstCityKnowledge = null;
-      this.firstCityProbeNotice = "首城 V2 探测结果尚未确认；未调用 v1 建城，也未进入主城。";
-      this.status = "首城 V2 探测未完成";
+      this.firstCityProbeNotice = "暂时无法读取建城进度，请重新查询。";
+      this.status = "";
     } finally {
       if (this.firstCityProbeNotice === inProgress) {
-        this.firstCityProbeNotice = "首城 V2 探测结果尚未确认；未调用 v1 建城，也未进入主城。";
+        this.firstCityProbeNotice = "暂时无法读取建城进度，请重新查询。";
       }
       this.firstCityProbeInFlight = false;
       this.entering = false;
@@ -449,8 +478,8 @@ export class ServerSelectScene implements Scene {
     this.clearPassword();
     const lifecycle = this.lifecycle;
     const generation = ctx.gateway.getSessionGeneration?.();
-    const inProgress = "GetFirstCityResult 进行中…";
-    const failure = "GetFirstCityResult 结果尚未确认；未调用 v1 建城，也未进入主城。";
+    const inProgress = "正在查询建城结果…";
+    const failure = "暂时无法读取建城进度，请重新查询。";
     this.firstCityProbeInFlight = true;
     this.entering = true;
     this.firstCityProbeNotice = inProgress;
@@ -460,16 +489,16 @@ export class ServerSelectScene implements Scene {
         commandId, login, password, this.selectedId, generation);
       if (!this.isCurrent(lifecycle) || generation !== ctx.gateway.getSessionGeneration?.()) {
         this.firstCityProbeNotice = failure;
-        this.status = "GetFirstCityResult 未完成";
+        this.status = "";
         return;
       }
       this.firstCityKnowledge = result.knowledge;
       this.firstCityProbeNotice = result.message;
-      this.status = "GetFirstCityResult 往返完成；未进主城。";
+      this.status = "";
     } catch {
       if (!this.isCurrent(lifecycle)) return;
       this.firstCityProbeNotice = failure;
-      this.status = "GetFirstCityResult 未完成";
+      this.status = "";
     } finally {
       if (this.firstCityProbeNotice === inProgress) this.firstCityProbeNotice = failure;
       this.firstCityProbeInFlight = false;
@@ -486,16 +515,16 @@ export class ServerSelectScene implements Scene {
     const password = this.panel.querySelector<HTMLInputElement>('input[name="password"]')!.value;
     if (!login || !password ||
       !this.servers.some(s => s.server_id === this.selectedId && this.canEnter(s))) return;
-  if (kind === "submit" && !canOfferFirstCitySubmit(this.firstCityKnowledge)) return;
+    if (kind === "submit" && !canOfferFirstCitySubmit(this.firstCityKnowledge)) return;
     if (kind === "continue" && !canOfferFirstCityContinue(this.firstCityKnowledge)) return;
     const lifecycle = this.lifecycle;
     const generation = ctx.gateway.getSessionGeneration?.();
-    const inProgress = kind === "submit" ? "首城 V2 Submit 进行中…" : "首城 V2 Continue 进行中…";
+    const inProgress = kind === "submit" ? "正在提交建城申请…" : "正在确认建城进度…";
     this.firstCityProbeInFlight = true;
     this.entering = true;
     this.firstCityProbeNotice = inProgress;
     this.syncPanel();
-    const failure = "首城 V2 命令结果尚未确认；未调用 v1 建城，也未进入主城。";
+    const failure = "建城结果尚未确认，请先查询进度。";
     try {
       let result: { message: string; knowledge: FirstCityKnowledge };
       if (kind === "submit") {
@@ -510,7 +539,7 @@ export class ServerSelectScene implements Scene {
       }
       if (!this.isCurrent(lifecycle) || generation !== ctx.gateway.getSessionGeneration?.()) {
         this.firstCityProbeNotice = failure;
-        this.status = "首城 V2 命令未完成";
+        this.status = "";
         return;
       }
       this.firstCityKnowledge = result.knowledge;
@@ -522,7 +551,7 @@ export class ServerSelectScene implements Scene {
         return;
       }
       this.clearPassword();
-      this.status = `首城 V2 ${kind === "submit" ? "Submit" : "Continue"} 往返完成；尚未进入主城。`;
+      this.status = "";
     } catch {
       if (!this.isCurrent(lifecycle)) return;
       let handled = false;
@@ -541,7 +570,7 @@ export class ServerSelectScene implements Scene {
               await this.enterFirstCity(ctx, login, password);
               handled = true;
             } else {
-              this.status = "首城 V2 经 Discover 恢复；尚未进入主城。";
+              this.status = "";
               handled = true;
             }
           }
@@ -549,7 +578,7 @@ export class ServerSelectScene implements Scene {
       }
       if (!handled) {
         this.firstCityProbeNotice = failure;
-        this.status = "首城 V2 命令未完成";
+        this.status = "";
       }
     } finally {
       if (this.firstCityProbeNotice === inProgress) this.firstCityProbeNotice = failure;
@@ -569,9 +598,9 @@ export class ServerSelectScene implements Scene {
       const session = await bootstrapMainCity(ctx.gateway, login, password, this.selectedId, "existing");
       if (!this.isCurrent(lifecycle) || !this.connected) return;
       await ctx.switchScene("mainCity", session);
-    } catch (e) {
+    } catch {
       if (!this.isCurrent(lifecycle)) return;
-      this.status = `首城已创建，但进入主城失败：${(e as Error).message}`;
+      this.status = "首城已创建，请重新登录进入主城。";
     } finally {
       this.entering = false;
       if (this.active) this.syncPanel();
@@ -586,7 +615,7 @@ export class ServerSelectScene implements Scene {
     if (existing && (!login || !password)) return;
     if (existing && !permitsExistingAccountLogin(GATEWAY_WS_URL)) {
       this.clearPassword();
-      this.status = "已有账号登录需要加密网关连接；本机开发网关除外";
+      this.status = "请通过安全连接登录账号。";
       this.syncPanel();
       return;
     }
@@ -594,7 +623,7 @@ export class ServerSelectScene implements Scene {
     const lifecycle = this.lifecycle;
     const serverId = this.selectedId;
     this.entering = true;
-    this.status = `进入服 #${this.selectedId}…`;
+    this.status = "正在进入主城…";
     this.syncPanel();
     try {
       const session = await bootstrapMainCity(ctx.gateway, login, password, serverId, existing ? "existing" : "demo");
@@ -607,7 +636,7 @@ export class ServerSelectScene implements Scene {
       if (existing && noCity) this.firstCityProbeEligible = true;
       this.status = existing
         ? (noCity ? message : "登录未完成，请核对账号、密码、所选服或连接后重试")
-        : `进服失败: ${message}`;
+        : "进入演示服失败，请稍后重试。";
       this.syncPanel();
     } finally {
       // Leaving cannot cancel an already submitted bootstrap; keep it single-flight on re-entry.

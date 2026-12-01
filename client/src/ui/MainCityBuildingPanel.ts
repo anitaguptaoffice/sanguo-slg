@@ -184,7 +184,7 @@ export class MainCityBuildingPanel {
           <p class="building-upgrade-preview" data-role="build-preview"></p>
           <div class="building-prerequisite-row hidden" data-role="build-prerequisite-row">
             <span data-role="build-prerequisite" id="build-prerequisite" role="status"></span>
-            <button type="button" class="product-btn-ghost hidden" data-action="jump-prerequisite-hall">前往城主府</button>
+            <button type="button" class="product-btn-ghost hidden" data-action="jump-prerequisite-hall">前往官府</button>
           </div>
           <p class="build-form-error hidden" data-role="build-form-error" role="alert"></p>
           <div class="building-panel-actions">
@@ -486,7 +486,7 @@ export class MainCityBuildingPanel {
       descEl.textContent =
         level > 0
           ? `${label}提供内政、军事或经济加成，升级可解锁更高等级效果。`
-          : `此地可建造${label}，请先确认城主府等级与资源是否充足。`;
+          : `此地可建造${label}，请先确认官府等级与资源是否充足。`;
     }
     const now = Date.now();
     const upgrading = (building?.upgrade_finish_at_ms ?? 0) > now;
@@ -589,7 +589,7 @@ export class MainCityBuildingPanel {
     prerequisiteEl.textContent = prerequisite ?? "";
     const prereqRow = this.panel.querySelector('[data-role="build-prerequisite-row"]');
     const jumpHall = this.panel.querySelector<HTMLButtonElement>('[data-action="jump-prerequisite-hall"]');
-    const needsHall = !!prerequisite && /城主府/.test(prerequisite);
+    const needsHall = !!prerequisite && /官府/.test(prerequisite);
     prereqRow?.classList.toggle("hidden", !prerequisite);
     jumpHall?.classList.toggle("hidden", !needsHall);
     const submitState = this.getSubmitState();

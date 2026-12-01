@@ -15,9 +15,9 @@
     },
     "texture_delivery": {
       "type": "string",
-      "enum": ["standalone_png", "atlas"],
+      "enum": ["standalone_png", "standalone_images", "atlas"],
       "default": "standalone_png",
-      "description": "ART-SAMPLE-001 requires standalone_png. Atlas packing is not validated in the sample batch."
+      "description": "Standalone PNG packs can retain standalone_png. Mixed PNG and WebP packs use standalone_images."
     },
     "base_url": {
       "type": "string",
@@ -68,7 +68,7 @@
         "scale": { "type": "number", "enum": [1, 2] },
         "path": {
           "type": "string",
-          "description": "Relative to base_url; standalone PNG path (no atlas in sample batch)."
+          "description": "Image path relative to base_url."
         },
         "atlas": {
           "type": "string",

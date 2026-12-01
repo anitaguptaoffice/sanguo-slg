@@ -70,5 +70,5 @@ it("runs login, enter, then persisted GetFirstCityResult", async () => {
   expect(gateway.requestPersistedFirstCity).toHaveBeenCalledWith("world.v2.GetFirstCityResult",
     { expectedScope: scope, commandId }, undefined);
   expect(gateway.createCity).not.toHaveBeenCalled();
-  expect(layoutFrame.textContent).toContain("NOT_OBSERVED");
+  expect(layoutFrame.textContent).toContain("查不到这份申请");
 });

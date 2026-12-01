@@ -130,12 +130,8 @@ describe("BattleReportPanel", () => {
     const detail = mount.querySelector('[data-role="report-detail"]');
     expect(detail?.textContent).toContain("守方获胜");
     expect(detail?.querySelector(".battle-report-rounds-table")).toBeTruthy();
-    expect(detail?.querySelector(".battle-report-detail-location-xy")?.textContent).toContain(
-      "location_x=8",
-    );
-    expect(detail?.querySelector(".battle-report-detail-location-xy")?.textContent).toContain(
-      "location_y=9",
-    );
+    expect(detail?.querySelector(".battle-report-detail-location-xy")?.textContent).toBe("战场（8，9）");
+    expect(detail?.querySelector(".battle-report-detail-summary")?.textContent).not.toContain("战场（8，9）");
     expect(detail?.querySelector('[data-action="view-on-map"]')?.textContent).toBe(
       "在小地图定位",
     );
@@ -393,7 +389,7 @@ describe("BattleReportPanel", () => {
     const detail = mount.querySelector('[data-role="report-detail"]');
     expect(detail?.querySelector(".battle-report-troop-scan")?.textContent).toContain("步兵 40");
     expect(detail?.querySelector(".battle-report-troop-scan")?.textContent).toContain(
-      "攻方玩家#7",
+      "攻方",
     );
     mount.querySelector('[data-action="jump-round"][data-round="2"]')?.dispatchEvent(
       new Event("click", { bubbles: true }),
@@ -563,7 +559,8 @@ describe("BattleReportPanel", () => {
     const btn = mount.querySelector(
       '[data-action="open-replay-world-tile"]',
     ) as HTMLButtonElement;
-    expect(btn?.textContent).toContain("40");
+    expect(btn?.textContent).toBe("查看战场");
+    expect(btn?.getAttribute("aria-label")).toContain("40");
     btn.click();
     expect(onOpenReplayWorldTile).toHaveBeenCalledWith(
       expect.objectContaining({ report_id: 9, location_x: 40, location_y: 41 }),

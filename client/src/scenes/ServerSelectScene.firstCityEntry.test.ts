@@ -77,7 +77,7 @@ it("reveals dormant probe only after a no-city existing login on local gateways"
   expect(gateway.requestPersistedFirstCity).toHaveBeenCalledOnce();
   expect(gateway.requestPersistedFirstCity).toHaveBeenCalledWith("world.v2.DiscoverFirstCityIntent", {}, undefined);
   expect((await gateway.requestPersistedFirstCity.mock.results[0]!.value).scope).toEqual(scope);
-  expect(layoutFrame.textContent).toContain("durable head 为空");
+  expect(layoutFrame.textContent).toContain("尚无建城申请");
 });
 it("hides probe UI for remote ws and every wss URL", async () => {
   for (const url of ["ws://example.com/ws", "wss://127.0.0.1:8080/ws", "wss://game.example/ws"]) {
@@ -115,7 +115,7 @@ it("reports probe failure when session generation changes mid-probe", async () =
   gateway.enterGameServer.mockImplementationOnce(async () => { bumpGeneration(); return { player: { player_id: 7, server_id: 1 } }; });
   refill();
   layoutFrame.querySelector<HTMLButtonElement>('[data-action="discover-first-city"]')!.click(); await flush();
-  expect(layoutFrame.textContent).toContain("探测结果尚未确认");
+  expect(layoutFrame.textContent).toContain("暂时无法读取建城进度");
   expect(gateway.requestPersistedFirstCity).not.toHaveBeenCalled();
 });
 it("reports probe failure without v1 fallback when persisted discover rejects", async () => {
@@ -124,7 +124,7 @@ it("reports probe failure without v1 fallback when persisted discover rejects", 
   gateway.requestPersistedFirstCity.mockRejectedValueOnce(new Error("UNKNOWN"));
   await probeDiscover();
   expect(gateway.createCity).not.toHaveBeenCalled();
-  expect(layoutFrame.textContent).toContain("探测结果尚未确认");
+  expect(layoutFrame.textContent).toContain("暂时无法读取建城进度");
 });
 it("does not leave probe in-flight locked after blank credentials or a failed attempt", async () => {
   const { gateway, layoutFrame, noCityLogin, refill, probeDiscover, input } = await setup();
@@ -141,5 +141,5 @@ it("does not leave probe in-flight locked after blank credentials or a failed at
   refill();
   await probeDiscover();
   expect(gateway.requestPersistedFirstCity).toHaveBeenCalledTimes(2);
-  expect(layoutFrame.textContent).not.toContain("探测进行中");
+  expect(layoutFrame.textContent).not.toContain("正在读取建城进度");
 });

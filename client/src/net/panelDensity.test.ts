@@ -85,7 +85,7 @@ describe("panelDensity", () => {
     expect(battleReportListEmptyMessage()).toContain("暂无战报");
     expect(BATTLE_REPORT_FILTER_EMPTY_TEXT).toBe("无匹配战报");
     expect(formatBattleReportFoeSummary({ defender_player_id: 9, location_x: 1, location_y: 2 })).toContain(
-      "守方玩家#9",
+      "领主交战 · 坐标(1,2)",
     );
     expect(battleReportOutcomeChipClass(1)).toBe("outcome-attacker-win");
     expect(battleReportOutcomeChipLabel(2)).toBe("守胜");

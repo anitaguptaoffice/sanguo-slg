@@ -33,37 +33,29 @@ export function appendHudResourceStrip(
   group.className = "hud-group hud-resource-strip";
   group.dataset.role = "hud-resources";
 
-  for (const { key, label } of WALLET_RESOURCE_KEYS) {
+  const labels = { food: "粮草", wood: "木材", iron: "铁锭", stone: "石料", gold: "黄金" };
+  for (const { key } of WALLET_RESOURCE_KEYS) {
     const item = document.createElement("span");
     item.className = "hud-resource-item";
     item.dataset.resource = key;
-    const amount = formatResourceAmount(wallet?.[key]);
-    if (key === "gold") {
-      item.dataset.resource = key;
-      const amt = document.createElement("span");
-      amt.className = "hud-resource-amount";
-      amt.textContent = amount;
-      item.appendChild(amt);
-      group.appendChild(item);
-      continue;
-    }
     const assetId = HUD_RESOURCE_ICON_ASSET_IDS[key];
     const pack = assetId ? assets.getImageForAsset(assetId) : undefined;
     if (assetId && pack) {
       const img = document.createElement("img");
       img.className = "hud-resource-icon";
-      img.alt = label;
+      img.alt = "";
       img.width = 18;
       img.height = 18;
       img.src = pack.img.src;
       item.appendChild(img);
-      const amt = document.createElement("span");
-      amt.className = "hud-resource-amount";
-      amt.textContent = amount;
-      item.appendChild(amt);
-    } else {
-      item.textContent = `${label} ${amount}`;
     }
+    const label = document.createElement("span");
+    label.className = "hud-resource-label";
+    label.textContent = labels[key];
+    const amt = document.createElement("span");
+    amt.className = "hud-resource-amount";
+    amt.textContent = formatResourceAmount(wallet?.[key]);
+    item.append(label, " ", amt);
     group.appendChild(item);
   }
 
@@ -82,7 +74,7 @@ export function wireHudResourceSweep(
   strip.setAttribute("role", "button");
   strip.setAttribute("aria-expanded", strip.classList.contains("hud-resource-expanded") ? "true" : "false");
   strip.setAttribute("title", line);
-  strip.setAttribute("aria-label", `主城资源，${line}`);
+  strip.setAttribute("aria-label", `主城资源，${line}，黄金 ${formatResourceAmount(wallet?.gold)}`);
 
   let sweep = strip.querySelector<HTMLElement>('[data-role="hud-resource-sweep"]');
   if (!sweep) {

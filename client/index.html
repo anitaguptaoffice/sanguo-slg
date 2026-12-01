@@ -12,6 +12,7 @@
         position: fixed; inset: 0; background: #1a1410; overflow: hidden;
       }
       #layout-frame { position: absolute; left: 0; top: 0; }
+      #city-stage { position: absolute; inset: 0; }
       #game {
         display: block; width: 100%; height: 100%;
         background: #1a1410; touch-action: none;
@@ -5451,29 +5452,6 @@
         overflow-y: visible;
         flex-shrink: 0;
       }
-      /* CLIENT-HERO-PANEL-LAYOUT-001: expanded controls must not consume the roster viewport.
-         Percentage caps share this bounded panel's height; controls scroll rather than disappear.
-         The same roster budget applies after detail load, without an overflowing 400px minimum. */
-      #layout-frame .content-panel[data-center-panel="hero"] > .hero-recruit-host,
-      #layout-frame .content-panel[data-center-panel="hero"] > [data-role="hero-capture-sections-row"] {
-        flex: 0 1 auto;
-        min-height: 0;
-        min-width: 0;
-        box-sizing: border-box;
-        overflow-y: auto;
-        overscroll-behavior-y: contain;
-      }
-      #layout-frame .content-panel[data-center-panel="hero"] > .hero-recruit-host {
-        max-height: 30%;
-      }
-      #layout-frame .content-panel[data-center-panel="hero"] > [data-role="hero-capture-sections-row"] {
-        max-height: 22%;
-      }
-      #layout-frame .content-panel[data-center-panel="hero"] > [data-role="hero-scroll"] {
-        flex: 1 0 40%;
-        min-height: 0;
-        box-sizing: border-box;
-      }
       #layout-frame.layout-narrow .content-panel[data-center-panel="world"] .world-panel-hint,
       #layout-frame.layout-narrow .content-panel[data-center-panel="world"] .world-tile-info,
       #layout-frame.layout-narrow .content-panel[data-center-panel="world"] button[data-action="refresh-world"] {
@@ -8609,7 +8587,7 @@
   <body>
     <div id="game-viewport">
       <div id="layout-frame">
-        <canvas id="game" width="1600" height="900"></canvas>
+        <div id="city-stage"><canvas id="game" width="1600" height="900"></canvas></div>
         <div id="hud">初始化中…</div>
       </div>
     </div>
