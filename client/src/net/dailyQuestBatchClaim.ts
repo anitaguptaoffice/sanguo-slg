@@ -29,7 +29,7 @@ export function orderBatchClaimDailyQuestIds(rows: DailyQuestRow[]): number[] {
 export function validateBatchClaimDailySelection(rows: DailyQuestRow[]): ContentFormValidationResult {
   const ids = orderBatchClaimDailyQuestIds(rows);
   if (!ids.length) {
-    return { ok: false, message: "当前无 chain 400 可领取日常" };
+    return { ok: false, message: "当前没有可领取的日常奖励" };
   }
   if (ids.length > BATCH_CLAIM_DAILY_CAP) {
     return { ok: false, message: `单次最多批量领取 ${BATCH_CLAIM_DAILY_CAP} 条日常` };

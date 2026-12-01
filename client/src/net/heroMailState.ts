@@ -266,7 +266,7 @@ export function syncHeroSummaryFromLargess(
 
 /** 将领养成道具走背包 UseConsumable，详情区展示用（无 hero 专用 RPC）。 */
 export const HERO_DETAIL_TRAINING_HINT =
-  "养成：打开底栏「背包」→「使用道具」调用 content.v1.UseConsumable（忠诚度等效果以服务端为准）。";
+  "可在背包中使用将领养成道具。";
 
 export class InvalidHeroDetailRequestError extends Error {
   constructor(message = "hero_id 无效") {
@@ -478,7 +478,7 @@ function renderHeroUpgradeProgressMarkup(d: HeroDetail, bag: BagStack[] = []): s
       return (
         `<div class="hero-progress-row" data-kind="${b.kind}"><span class="hero-progress-label">${escapeHtml(b.label)}</span>` +
         `<span class="hero-progress-caption ${HERO_UPGRADE_PROGRESS_LINE_CLASS}">${escapeHtml(progressLine)}</span>` +
-        `<span class="hero-progress-track ${HERO_UPGRADE_PROGRESS_BAR_CLASS}" role="progressbar" aria-valuenow="${b.percent}" aria-valuemin="0" aria-valuemax="100" aria-label="${escapeHtml(progressLine)}">` +
+        `<span class="hero-progress-track ${HERO_UPGRADE_PROGRESS_BAR_CLASS}" role="progressbar" aria-valuenow="${b.percent}" aria-valuemin="0" aria-valuemax="100" aria-label="${escapeHtml(b.label)}" aria-valuetext="${escapeHtml(progressLine)}">` +
         `<span class="hero-progress-fill ${HERO_UPGRADE_PROGRESS_BAR_FILL_CLASS}" style="width:${b.percent}%"></span></span>${gapLine}</div>`
       );
     })
@@ -502,13 +502,8 @@ export function renderHeroDetailMarkup(
   const name = escapeHtml(d.template_name || heroTemplateLabel(d.template_cfg_id));
   const level = d.level ?? 1;
   const rarity = d.rarity ?? "?";
-  const loyalty = d.loyalty ?? 0;
-  const loyaltyRange =
-    d.loyalty_min != null
-      ? ` · 忠诚 ${loyalty}（${d.loyalty_min}~${d.loyalty_max ?? loyalty}）`
-      : ` · 忠诚 ${loyalty}`;
-  const head = `<header class="hero-detail-head"><span class="hero-detail-name">${name}</span><span class="hero-detail-level">Lv${level}</span><span class="hero-detail-meta">稀有${rarity}${loyaltyRange}</span></header>`;
-  const compareText = formatHeroGrowthCompareStrip(d);
+  const head = `<header class="hero-detail-head" tabindex="-1"><h4 class="hero-detail-name">${name}</h4><span class="hero-detail-level">Lv${level}</span><span class="hero-detail-meta">稀有度 ${rarity}</span></header>`;
+  const compareText = d.exp_to_next ? "" : formatHeroGrowthCompareStrip(d);
   const compareStrip = compareText
     ? `<p class="${HERO_GROWTH_COMPARE_STRIP_CLASS}" data-role="hero-growth-compare-strip">${escapeHtml(compareText)}</p>`
     : "";
@@ -547,7 +542,7 @@ export function renderHeroDetailMarkup(
     <button type="button" data-action="hero-related-items">相关道具</button>
   </div>`;
   const hint = `<p class="hero-detail-hint">${escapeHtml(HERO_DETAIL_TRAINING_HINT)}</p>`;
-  return `${head}${compareStrip}${listHintLine}${progress}${upgradeSection}${consumableStackLine}${recruitAffordSummaryHtml}${table}${links}${cultivationUseHtml}${hint}`;
+  return `<div class="hero-detail-profile">${head}${table}</div>${compareStrip}${listHintLine}${progress}${upgradeSection}${consumableStackLine}${recruitAffordSummaryHtml}${links}${cultivationUseHtml}${hint}`;
 }
 
 export function formatMailLine(m: MailRow): string {

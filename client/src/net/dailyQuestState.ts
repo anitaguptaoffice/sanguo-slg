@@ -55,7 +55,7 @@ export function isDailyRecruitQuestTracked(q: DailyQuestRow | null | undefined):
 }
 
 export function formatRecruitDailyFollowUpHint(): string {
-  return "日课·访贤进度已更新，请点底栏「日常」查看（chain 400 已刷新）";
+  return "日课·访贤进度已更新，可在「日常」查看。";
 }
 
 /** 招募成功闭环：招募前进行中，或招募后变为可领奖时提示刷新日常。 */

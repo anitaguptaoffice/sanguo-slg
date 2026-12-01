@@ -320,7 +320,7 @@ export function formatHeroExprStatusLine(
     return "历练中 · 结束时间未知，领取时由服务器核实";
   }
   if (detail.status == null) {
-    return "当前详情未提供历练状态。若此前已开始历练且已到期，可尝试领取，由服务器核实。";
+    return "历练进度待确认。此前的历练若已到期，可点击领取。";
   }
   if (detail.status !== HERO_STATUS_IDLE) return `当前状态：${formatHeroStatusLabel(detail.status)}`;
   const h = normalizeHeroExprHours(hoursPref);

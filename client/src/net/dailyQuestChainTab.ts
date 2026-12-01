@@ -53,7 +53,7 @@ export function writeDailyChainTabSession(
 
 export function dailyQuestChainTabLabel(chainId: number): string {
   const tab = DAILY_QUEST_CHAIN_TAB_CATALOG.find((t) => t.chainId === chainId);
-  return tab?.label ?? `链 ${chainId}`;
+  return tab?.label ?? "日常";
 }
 
 /** 仅保留 catalog 中的日常链行（ListPlayerQuests 全链快照裁剪）。 */

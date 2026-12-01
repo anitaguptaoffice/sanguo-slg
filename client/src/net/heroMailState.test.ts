@@ -79,7 +79,8 @@ describe("heroMailState", () => {
     expect(text).toContain("云长");
     expect(text).toContain("武95");
     expect(text).toContain("区间 0~100");
-    expect(text).toContain("UseConsumable");
+    expect(text).toContain("可在背包中使用将领养成道具");
+    expect(text).not.toContain("content.v1");
   });
 
   it("requireHeroIdForDetail rejects empty hero_id", () => {
@@ -303,6 +304,20 @@ describe("heroMailState", () => {
     expect(html).toContain("+12");
   });
 
+  it("places the four attributes beside the identity before training and names each progress bar", () => {
+    const root = document.createElement("div");
+    root.innerHTML = renderHeroDetailMarkup({
+      hero_id: 9, template_name: "君主", level: 1, rarity: 5, loyalty: 100,
+      loyalty_min: 0, loyalty_max: 100, exp_current: 0, exp_to_next: 100,
+      attributes: { force: 72, intel: 75, politics: 88, command: 78 },
+    });
+    const profile = root.querySelector(".hero-detail-profile")!;
+    expect(profile.querySelector("h4")?.textContent).toBe("君主");
+    expect(profile.querySelectorAll("th")).toHaveLength(4);
+    expect(root.querySelector('[role="progressbar"][aria-label="等级经验"]')?.hasAttribute("aria-valuetext")).toBe(true);
+    expect(root.querySelector('[data-role="hero-growth-compare-strip"]')).toBeNull();
+  });
+
   it("renderHeroDetailMarkup includes consumable stack line (CLIENT-213)", () => {
     const html = renderHeroDetailMarkup(
       {
@@ -322,7 +337,8 @@ describe("heroMailState", () => {
       [{ item_cfg_id: 2017, quantity: 2 }],
     );
     expect(html).toContain("hero-detail-consumable-stack-line");
-    expect(html).toContain("堆叠×2");
+    expect(html).toContain("持有×2");
+    expect(html).not.toContain("#2017");
     expect(html).toContain("hero-upgrade-item-gap");
   });
 

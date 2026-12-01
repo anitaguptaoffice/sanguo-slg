@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"time"
+
+	"github.com/anitaguptaoffice/sanguo-slg/internal/content"
 )
 
 // LargessGiftKind selects gold or a configured largess item.
@@ -32,15 +34,15 @@ type LargessResult struct {
 
 // DefaultLargessGoods maps item_cfg_id to loyalty gain (legacy cfg_goods gid 30–38 subset).
 var DefaultLargessGoods = map[int32]int32{
-	2050: 5,
-	2051: 10,
-	2052: 15,
-	2053: 20,
-	2054: 25,
-	2055: 30,
-	2056: 40,
-	2057: 50,
-	2058: 60,
+	content.TruceTokenItemCfgID: 5,
+	2051:                        10,
+	2052:                        15,
+	2053:                        20,
+	2054:                        25,
+	2055:                        30,
+	2056:                        40,
+	2057:                        50,
+	2058:                        60,
 }
 
 // HeroSalary mirrors legacy largess gold cost basis (affairs/bravery/wisdom → politics/force/intel).

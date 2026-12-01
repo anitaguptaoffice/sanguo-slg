@@ -68,7 +68,8 @@ describe("DailyQuestPanels", () => {
     });
     const ul = mount.querySelector('[data-role="daily-list"]');
     expect(ul?.textContent).toContain("[采集]");
-    expect(ul?.textContent).toContain("daily_food_1");
+    expect(ul?.textContent).toContain("日课·筹粮");
+    expect(ul?.textContent).not.toContain("daily_food_1");
     expect(mount.querySelector('[data-action="report-quest"]')).toBeNull();
     const nextBtn = mount.querySelector('[data-action="daily-go-next"]') as HTMLButtonElement;
     expect(nextBtn?.hidden).toBe(true);

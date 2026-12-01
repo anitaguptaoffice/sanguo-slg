@@ -141,7 +141,7 @@ it("retains each user-selected hour and scroll through repeated affordability up
     const summary = get('[data-role="hero-expr-summary"]').textContent;
     expect([
       `空闲可历练 · ${hours}小时 · 消耗黄金 ${hours * 10} · 预计经验 +${hours * 20}`,
-      "当前详情未提供历练状态。若此前已开始历练且已到期，可尝试领取，由服务器核实。",
+      "历练进度待确认。此前的历练若已到期，可点击领取。",
     ]).toContain(summary);
     original.focus(); owner.scrollTop = 1000; position.mockClear();
     for (const gold of [hours * 10 - 1, hours * 10, hours * 10, 0]) {

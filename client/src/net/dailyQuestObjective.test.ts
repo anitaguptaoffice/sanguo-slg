@@ -35,7 +35,7 @@ describe("dailyQuestObjective", () => {
       progress_target: 50,
     });
     expect(line).toContain("[练兵]");
-    expect(line).toContain("daily_train_1");
+    expect(line).not.toContain("daily_train_1");
     expect(line).toContain("10/50");
   });
 
@@ -61,7 +61,8 @@ describe("dailyQuestObjective", () => {
       state: 1,
     });
     expect(march).toEqual({ kind: "use_item", itemCfgId: MARCH_RATION_ITEM_CFG_ID });
-    expect(formatDailyQuestNextStepHint(march!)).toContain(String(MARCH_RATION_ITEM_CFG_ID));
+    expect(formatDailyQuestNextStepHint(march!)).toContain("远征干粮");
+    expect(formatDailyQuestNextStepHint(march!)).not.toMatch(/item_cfg_id|2020/);
 
     expect(
       resolveDailyQuestNavAction({ quest_cfg_id: 1014, quest_code: "daily_train_1", state: 3 }),

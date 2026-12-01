@@ -15,7 +15,7 @@ import {
   bagFromListPlayerBagResponse,
 } from "@/net/bagState";
 import {
-  formatShopOfferListLine,
+  formatShopOfferAvailability,
   formatShopPurchaseFeedback,
   formatUseConsumableEffectSummary,
   gatewayErrorMessage,
@@ -27,7 +27,7 @@ import {
   validatePurchaseShopOffer,
   validateBagUseConsumable,
 } from "@/net/contentFormValidation";
-import { formatQuestLine, formatWalletPrice, itemLabel } from "@/net/contentFormat";
+import { questDisplay, questStateLabel, formatWalletPrice, itemLabel } from "@/net/contentFormat";
 import {
   BATCH_USE_SLOT_CAP,
   isBatchUseEligibleItem,
@@ -67,15 +67,11 @@ import {
 } from "@/net/panelGatewayError";
 import {
   applyShopPurchaseAffordDisplay,
-  shopOfferAffordInlineForRow,
 } from "@/net/shopOfferAfford";
 import {
-  formatShopPriceVsWallet,
-  formatShopPriceWalletGapLine,
   formatShopTabWalletBalanceLine,
   formatShopWalletCompareLine,
   resolveShopTabCurrency,
-  SHOP_PRICE_WALLET_GAP_LINE_CLASS,
   syncShopWalletCompareLine,
 } from "@/net/shopTabCurrency";
 import {
@@ -89,7 +85,6 @@ import {
   type ShopOfferClientCategory,
 } from "@/net/shopOfferCategory";
 import {
-  formatShopPurchaseSuccess,
   syncShopPurchaseSubmitButton,
   walletShopPurchaseDeductPulseKeys,
 } from "@/net/purchaseSubmitFeedback";
@@ -130,7 +125,6 @@ import { BAG_HERO_ITEM_GAP_HIGHLIGHT_CLASS } from "@/net/recruitFormInlineHint";
 import { resetCenterPanelViewportScroll } from "@/ui/contentPanelScroll";
 
 /** 商城行内可购提示（`shop-offer-afford-inline`）。 */
-const SHOP_OFFER_AFFORD_INLINE_CLASS = "shop-offer-afford-inline";
 
 /** 背包行道具配置摘要（`bag-item-cfg-summary`）。 */
 const BAG_ITEM_CFG_SUMMARY_CLASS = "bag-item-cfg-summary";
@@ -256,12 +250,11 @@ export class ContentPanels {
   private bagPanel!: HTMLElement;
   private shopPanel!: HTMLElement;
   private questReadVersion = 0;
-  private questClaimInflight = false;
+  private questActionPending = false;
   private bagReadVersion = 0;
   private questRows: QuestProgress[] = [];
   private questChains: QuestChainSummary[] = [];
   private shopOffers: ShopOffer[] = [];
-  private selectedQuestId = 1001;
   private selectedItemId = 2001;
   private selectedOfferId = 1001;
   private bagHighlightItemId = 0;
@@ -325,7 +318,6 @@ export class ContentPanels {
     this.questPanel.addEventListener("click", (ev) => this.onQuestClick(ev));
     this.bagPanel.addEventListener("click", (ev) => this.onBagClick(ev));
     this.shopPanel.addEventListener("click", (ev) => this.onShopClick(ev));
-    this.questPanel.addEventListener("change", (ev) => this.onQuestSelect(ev));
     this.bagPanel.addEventListener("change", (ev) => this.onBagSelect(ev));
     this.syncBagItemSelect();
     this.syncUseConsumableSubmitUi();
@@ -675,6 +667,8 @@ export class ContentPanels {
     if (!el || !(el instanceof HTMLElement)) return;
     const currencies = resolveShopTabCurrency(this.shopOffers, this.shopCategory);
     const line = formatShopTabWalletBalanceLine(this.sessionWallet(), currencies);
+    const account = el.closest("details");
+    if (account) account.hidden = !line;
     if (!line) {
       el.textContent = "";
       el.hidden = true;
@@ -706,7 +700,7 @@ export class ContentPanels {
     if (!btn) return;
     if (this.shopLastGrantedItemCfgId > 0) {
       btn.classList.remove("hidden");
-      btn.textContent = `在背包查看 #${this.shopLastGrantedItemCfgId}`;
+      btn.textContent = `在背包查看${itemLabel(this.shopLastGrantedItemCfgId)}`;
     } else {
       btn.classList.add("hidden");
     }
@@ -773,16 +767,14 @@ export class ContentPanels {
   private buildQuestPanel(): HTMLElement {
     const el = document.createElement("div");
     el.className = "content-panel product-chrome-panel quest-panel hidden";
+    el.dataset.centerPanel = "quest";
     el.innerHTML = `
       ${productPanelHeaderHtml("任务")}
-      <label>任务 ID
-        <input type="number" data-field="quest-id" min="1001" value="1001" />
-      </label>
-      <button type="button" data-action="refresh-quests">刷新列表</button>
-      <button type="button" data-action="accept-quest">接取</button>
-      <button type="button" data-action="claim-quest">领奖</button>
-      <ul class="quest-chain-list" data-role="quest-chain-list"></ul>
-      <ul class="quest-list" data-role="quest-list"></ul>
+      <div class="quest-overview">
+        <ul class="quest-chain-list" data-role="quest-chain-list" aria-label="任务链进度"></ul>
+        <button type="button" data-action="refresh-quests">刷新任务</button>
+      </div>
+      <ul class="quest-list" data-role="quest-list" aria-label="成长任务"></ul>
     `;
     return el;
   }
@@ -824,23 +816,26 @@ export class ContentPanels {
     el.dataset.centerPanel = "shop";
     el.innerHTML = `
       ${productPanelHeaderHtml("商城")}
-      <p data-role="shop-hint">购买回执与当前资产分开显示；状态刷新不会重发购买。</p>
+      <div class="shop-controls">
+        <div class="shop-category-tabs" data-role="shop-category-tabs" role="tablist" aria-label="商品类别"></div>
+        <button type="button" data-action="refresh-shop">刷新货架</button>
+      </div>
+      <div class="panel-scroll-body" data-role="shop-scroll">
+        <ul class="shop-list" data-role="shop-list" aria-label="货架商品"></ul>
+      </div>
+      <div class="shop-checkout">
+        <p class="wallet-gap-line hidden" data-role="shop-wallet-gap" aria-live="polite"></p>
+        <button type="button" data-action="buy-offer">购买×1</button>
+      </div>
+      <details class="shop-account" hidden>
+        <summary>查看本类商品的价格与余额</summary>
+        <p class="shop-tab-currency-sweep" data-role="shop-tab-currency-sweep"></p>
+        <p class="shop-wallet-compare-line" data-role="shop-wallet-compare-line"></p>
+      </details>
+      <p class="shop-form-error hidden" data-role="shop-form-error" role="alert"></p>
       <p class="panel-feedback" data-role="shop-feedback" role="status" aria-live="polite" hidden></p>
       <button type="button" data-action="reload-shop-state" hidden>重新加载当前状态</button>
-      <div class="shop-category-tabs" data-role="shop-category-tabs" role="tablist"></div>
-      <p class="shop-tab-currency-sweep hidden" data-role="shop-tab-currency-sweep" aria-live="polite"></p>
-      <p class="shop-wallet-compare-line hidden" data-role="shop-wallet-compare-line" aria-live="polite"></p>
-      <button type="button" data-action="refresh-shop">刷新货架</button>
-      <label>商品 offer
-        <select data-field="offer-id"></select>
-      </label>
-      <p class="wallet-gap-line hidden" data-role="shop-wallet-gap" aria-live="polite"></p>
-      <p class="shop-form-error hidden" data-role="shop-form-error" role="alert"></p>
-      <button type="button" data-action="buy-offer">购买×1</button>
       <button type="button" class="hidden" data-action="shop-view-granted-bag">在背包查看所购道具</button>
-      <div class="panel-scroll-body" data-role="shop-scroll">
-        <ul class="shop-list" data-role="shop-list"></ul>
-      </div>
     `;
     return el;
   }
@@ -853,7 +848,7 @@ export class ContentPanels {
       const li = document.createElement("li");
       const ratio = `${c.completed_quest_count ?? 0}/${c.total_quest_count ?? 0}`;
       const active = (c.active_quest_cfg_id ?? 0) > 0 ? " · 进行中" : "";
-      li.textContent = `${c.chain_name ?? `链#${c.chain_id}`} · ${ratio}${active}`;
+      li.textContent = `${c.chain_name || "成长任务"} · ${ratio}${active}`;
       ul.appendChild(li);
     }
   }
@@ -862,37 +857,50 @@ export class ContentPanels {
     const ul = this.questPanel.querySelector<HTMLElement>('[data-role="quest-list"]');
     if (!ul) return;
     const active = this.questPanel.ownerDocument.activeElement;
-    const focusedId = !this.questPanel.classList.contains("hidden") &&
-      active instanceof HTMLButtonElement && ul.contains(active) && active.dataset.action === "select-quest"
-      ? active.dataset.questId : undefined;
-    ul.innerHTML = "";
+    const focusedId = !this.questPanel.classList.contains("hidden") && active instanceof HTMLElement && ul.contains(active)
+      ? active.closest<HTMLElement>("[data-quest-id]")?.dataset.questId : undefined;
+    ul.replaceChildren();
     for (const q of this.questRows) {
-      const li = document.createElement("li");
-      li.textContent = formatQuestLine(q);
       const id = q.quest_cfg_id;
-      if (typeof id === "number" && Number.isSafeInteger(id) && id > 0) {
+      if (typeof id !== "number" || !Number.isSafeInteger(id) || id <= 0) continue;
+      const li = document.createElement("li");
+      li.dataset.questId = String(id);
+      li.tabIndex = -1;
+      const { title, description, progress } = questDisplay(q);
+      const name = document.createElement("strong");
+      name.textContent = title;
+      const state = document.createElement("small");
+      state.textContent = `${questStateLabel(q.state)} · 进度 ${progress}`;
+      const copy = document.createElement("div");
+      copy.append(name, state);
+      if (description) {
+        const goal = document.createElement("p");
+        goal.textContent = description;
+        copy.append(goal);
+      }
+      li.append(copy);
+      const accept = q.state === 1;
+      // Completed tutorial claims may be replayed to recover already granted assets.
+      const recover = q.state === 4 && id >= 1001 && id <= 1006;
+      if (accept || q.state === 3 || recover) {
         const button = document.createElement("button");
         button.type = "button";
-        button.dataset.action = "select-quest";
-        button.dataset.questId = String(id);
-        button.setAttribute("aria-label", `选择任务 #${id}`);
-        li.append(" ", button);
+        button.dataset.action = accept ? "accept-quest" : "claim-quest";
+        button.textContent = accept ? "接取" : recover ? "核对奖励" : "领奖";
+        button.setAttribute("aria-label", `${button.textContent} · ${title}`);
+        button.disabled = this.questActionPending;
+        li.append(button);
       }
-      ul.appendChild(li);
+      ul.append(li);
     }
-    this.syncQuestSelection();
+    if (!ul.children.length) {
+      const empty = document.createElement("li");
+      empty.textContent = "暂无成长任务";
+      ul.append(empty);
+    }
     if (focusedId && this.questPanel.isConnected) {
-      const target = Array.from(ul.querySelectorAll<HTMLButtonElement>('[data-action="select-quest"]'))
-        .find(button => button.dataset.questId === focusedId);
-      target?.focus({ preventScroll: true });
-    }
-  }
-
-  private syncQuestSelection(): void {
-    for (const button of this.questPanel.querySelectorAll<HTMLButtonElement>('[data-action="select-quest"]')) {
-      const selected = Number(button.dataset.questId) === this.selectedQuestId;
-      button.setAttribute("aria-pressed", String(selected));
-      button.textContent = selected ? "已选" : "选择";
+      const row = ul.querySelector<HTMLElement>(`[data-quest-id="${focusedId}"]`);
+      (row?.querySelector("button") ?? row)?.focus({ preventScroll: true });
     }
   }
 
@@ -919,6 +927,19 @@ export class ContentPanels {
       btn.textContent = n > 0 ? `${tab.label} (${n})` : tab.label;
       host.appendChild(btn);
     }
+  }
+
+  private appendItemIcon(host: HTMLElement, panel: HTMLElement, id: number | undefined, className: string): void {
+    if (!id || !Number.isSafeInteger(id) || id <= 0 || panel.closest("[data-art-skin='off']")) return;
+    const source = this.artAssets?.getImageForAsset(`item.icon.${id}.v1`)?.img.src;
+    if (!source) return;
+    const icon = document.createElement("img");
+    icon.className = className;
+    icon.alt = "";
+    icon.setAttribute("aria-hidden", "true");
+    icon.onerror = () => icon.remove();
+    icon.src = source;
+    host.prepend(icon);
   }
 
   private renderBagList(): void {
@@ -951,19 +972,7 @@ export class ContentPanels {
       nameSpan.className = "bag-stack-name";
       nameSpan.textContent = name;
       const itemId = row.item_cfg_id;
-      if (Number.isSafeInteger(itemId) && (itemId ?? 0) > 0 &&
-          !this.bagPanel.closest("[data-art-skin='off']")) {
-        const image = this.artAssets?.getImageForAsset(`item.icon.${itemId}.v1`);
-        if (image?.img.src) {
-          const icon = document.createElement("img");
-          icon.className = "bag-item-icon";
-          icon.alt = "";
-          icon.setAttribute("aria-hidden", "true");
-          icon.onerror = () => icon.remove();
-          icon.src = image.img.src;
-          nameSpan.prepend(icon);
-        }
-      }
+      this.appendItemIcon(nameSpan, this.bagPanel, itemId, "bag-item-icon");
       const qtySpan = document.createElement("span");
       qtySpan.className = "bag-stack-qty";
       qtySpan.textContent = formatBagStackQty(row.quantity);
@@ -1071,10 +1080,8 @@ export class ContentPanels {
     this.renderShopCategoryTabs();
     const visible = this.visibleShopOffers();
     const ul = this.shopPanel.querySelector<HTMLElement>('[data-role="shop-list"]');
-    const sel = this.shopPanel.querySelector('[data-field="offer-id"]') as HTMLSelectElement;
-    if (!ul || !sel) return;
-    ul.innerHTML = "";
-    sel.innerHTML = "";
+    if (!ul) return;
+    ul.replaceChildren();
     if (this.shopListLoading) {
       renderPanelStateListRow(ul, "loading", PANEL_STATE_LOADING_MESSAGE);
       this.syncShopWalletGap();
@@ -1088,51 +1095,34 @@ export class ContentPanels {
       this.syncShopWalletGap();
       return;
     }
-    const wallet = this.sessionWallet();
-    for (const o of visible) {
-      const li = document.createElement("li");
-      if (o.offer_id) li.setAttribute("data-offer-id", String(o.offer_id));
-      const price = formatWalletPrice(o.price_resources ?? {});
-      let line = formatShopOfferListLine(o, price);
-      const flash = this.shopPurchaseFlash.get(o.offer_id ?? 0);
-      if (flash) line += ` · ${flash}`;
-      const main = document.createElement("span");
-      main.className = "shop-offer-line-main";
-      main.textContent = line;
-      li.appendChild(main);
-      const priceVsWallet = formatShopPriceVsWallet(wallet, o.price_resources, 1);
-      if (priceVsWallet) {
-        const vs = document.createElement("span");
-        vs.className = "shop-price-vs-wallet";
-        vs.textContent = priceVsWallet;
-        li.appendChild(vs);
-      }
-      const priceWalletGap = formatShopPriceWalletGapLine(wallet, o.price_resources, 1);
-      if (priceWalletGap) {
-        const gapLine = document.createElement("span");
-        gapLine.className = SHOP_PRICE_WALLET_GAP_LINE_CLASS;
-        gapLine.textContent = priceWalletGap;
-        li.appendChild(gapLine);
-      }
-      const afford = shopOfferAffordInlineForRow(wallet, o, 1);
-      if (afford) {
-        const affordEl = document.createElement("span");
-        affordEl.className = SHOP_OFFER_AFFORD_INLINE_CLASS;
-        affordEl.textContent = afford;
-        li.appendChild(affordEl);
-      }
-      ul.appendChild(li);
-      const opt = document.createElement("option");
-      opt.value = String(o.offer_id ?? 0);
-      opt.textContent = `${itemLabel(o.item_cfg_id, "商品")} ×${o.quantity_per_purchase ?? 1}`;
-      sel.appendChild(opt);
-    }
-    const stillVisible = visible.some((o) => o.offer_id === this.selectedOfferId);
-    if (!stillVisible) {
+    if (!visible.some(o => o.offer_id === this.selectedOfferId)) {
       this.selectedOfferId = visible[0]?.offer_id ?? 0;
     }
-    if (visible[0]?.offer_id) {
-      sel.value = String(this.selectedOfferId || visible[0].offer_id);
+    for (const offer of visible) {
+      const li = document.createElement("li");
+      li.dataset.offerId = String(offer.offer_id ?? 0);
+      const label = document.createElement("label");
+      label.className = "shop-offer-choice";
+      const choice = document.createElement("input");
+      choice.type = "radio";
+      choice.name = "shop-offer";
+      choice.value = li.dataset.offerId;
+      choice.checked = offer.offer_id === this.selectedOfferId;
+      const copy = document.createElement("span");
+      copy.className = "shop-offer-copy";
+      const name = document.createElement("strong");
+      name.textContent = `${itemLabel(offer.item_cfg_id, "商品")} ×${offer.quantity_per_purchase ?? 1}`;
+      const info = document.createElement("small");
+      info.textContent = [offer.shelf_name, formatShopOfferAvailability(offer), this.shopPurchaseFlash.get(offer.offer_id ?? 0)]
+        .filter(Boolean).join(" · ");
+      copy.append(name, info);
+      const price = document.createElement("span");
+      price.className = "shop-offer-price";
+      price.textContent = formatWalletPrice(offer.price_resources ?? {});
+      label.append(copy, price, choice);
+      this.appendItemIcon(label, this.shopPanel, offer.item_cfg_id, "shop-item-icon");
+      li.append(label);
+      ul.append(li);
     }
     if (!visible.length) {
       const msg = formatPanelEmptyHint({
@@ -1163,48 +1153,31 @@ export class ContentPanels {
       this.renderQuestChains();
       this.renderQuestList();
       const active = this.questChains.find((c) => (c.active_quest_cfg_id ?? 0) > 0);
-      this.onStatus(`成长指引：${this.questChains.length} 条任务链` + (active ? ` · 当前 ${active.chain_name ?? `链#${active.chain_id}`}` : ""));
+      this.onStatus(`成长指引：${this.questChains.length} 条任务链` + (active ? ` · 当前 ${active.chain_name || "成长任务"}` : ""));
     } catch (e) {
       if (!current()) return;
       this.onStatus(gatewayErrorMessage(e));
     }
   }
 
-  private async acceptQuest(): Promise<void> {
+  private async submitQuest(id: number, accept: boolean): Promise<void> {
+    if (this.questActionPending) return;
     const current = captureActor(this.gateway, this.getSession);
-    const sid = this.serverId();
-    const id = this.selectedQuestId;
-    this.onStatus(`接取任务 ${id}…`);
+    this.questActionPending = true;
+    const controls = () => this.questPanel.querySelectorAll<HTMLButtonElement>('[data-role="quest-list"] button');
+    for (const button of controls()) button.disabled = true;
+    this.onStatus(accept ? "正在接取任务…" : "正在核对任务奖励…");
     try {
-      await this.gateway.acceptQuest(sid, id);
+      if (accept) await this.gateway.acceptQuest(this.serverId(), id);
+      else if (!await claimQuestWithAssets(this.gateway, id, this.getSession, this.onSessionPatch)) return;
       if (!current()) return;
       await this.refreshQuests();
-      if (!current()) return;
-      this.onStatus(`已接取 #${id}`);
-    } catch (e) {
-      if (!current()) return;
-      this.onStatus(gatewayErrorMessage(e));
-    }
-  }
-
-  private async claimQuest(): Promise<void> {
-    if (this.questClaimInflight) return;
-    const current = captureActor(this.gateway, this.getSession);
-    const id = this.selectedQuestId;
-    const button = this.questPanel.querySelector<HTMLButtonElement>('[data-action="claim-quest"]');
-    this.questClaimInflight = true;
-    if (button) button.disabled = true;
-    this.onStatus(`领奖 ${id}…`);
-    try {
-      const res = await claimQuestWithAssets(this.gateway, id, this.getSession, this.onSessionPatch);
-      if (!res || !current()) return;
-      await this.refreshQuests();
-      if (current()) this.onStatus("任务奖励已领取，资产已同步");
+      if (current()) this.onStatus(accept ? "已接取任务" : "任务奖励已同步");
     } catch (e) {
       if (current()) this.onStatus(gatewayErrorMessage(e));
     } finally {
-      this.questClaimInflight = false;
-      if (button) button.disabled = false;
+      this.questActionPending = false;
+      for (const button of controls()) button.disabled = false;
     }
   }
 
@@ -1553,7 +1526,7 @@ export class ContentPanels {
       if (!state.current()) return;
       const granted = res.granted_items?.items?.[0];
       this.shopLastGrantedItemCfgId = Math.floor(Number(granted?.item_cfg_id) || 0);
-      state.outcome = `${formatShopPurchaseSuccess(offerId)} · ${formatShopPurchaseFeedback(purchaseCount, undefined, {
+      state.outcome = `购买成功 · ${formatShopPurchaseFeedback(purchaseCount, undefined, {
         itemCfgId: granted?.item_cfg_id, grantedQty: granted?.quantity,
       })}`; // granted_items already contains total quantity, not quantity per purchase.
       state.warning = SHOP_RELOAD_FAILED;
@@ -1571,14 +1544,6 @@ export class ContentPanels {
     } finally {
       settlement.release();
       if (this.shopSettlement === settlement) this.shopSettlement = null;
-    }
-  }
-
-  private onQuestSelect(ev: Event): void {
-    const t = ev.target as HTMLElement;
-    if (t.getAttribute("data-field") === "quest-id") {
-      this.selectedQuestId = Number((t as HTMLInputElement).value) || 1001;
-      this.syncQuestSelection();
     }
   }
 
@@ -1604,8 +1569,8 @@ export class ContentPanels {
 
   private onShopSelect(ev: Event): void {
     const t = ev.target as HTMLElement;
-    if (t.getAttribute("data-field") === "offer-id") {
-      this.selectedOfferId = Number((t as HTMLSelectElement).value) || 1001;
+    if (t instanceof HTMLInputElement && t.name === "shop-offer" && t.checked) {
+      this.selectedOfferId = Number(t.value);
       this.syncShopWalletGap();
     }
   }
@@ -1613,19 +1578,15 @@ export class ContentPanels {
   private onQuestClick(ev: Event): void {
     const btn = (ev.target as HTMLElement).closest("button");
     if (!btn) return;
-    const a = btn.getAttribute("data-action");
-    if (a === "select-quest") {
-      const id = Number(btn.dataset.questId);
-      if (!Number.isSafeInteger(id) || id <= 0 || !this.questRows.some(q => q.quest_cfg_id === id)) return;
-      this.selectedQuestId = id;
-      const input = this.questPanel.querySelector<HTMLInputElement>('[data-field="quest-id"]');
-      if (input) input.value = String(id);
-      this.syncQuestSelection();
+    const action = btn.dataset.action;
+    if (action === "refresh-quests") {
+      void this.refreshQuests();
       return;
     }
-    if (a === "refresh-quests") void this.refreshQuests();
-    if (a === "accept-quest") void this.acceptQuest();
-    if (a === "claim-quest") void this.claimQuest();
+    if (action !== "accept-quest" && action !== "claim-quest") return;
+    const id = Number(btn.closest<HTMLElement>("[data-quest-id]")?.dataset.questId);
+    if (!this.questRows.some(q => q.quest_cfg_id === id) || btn.disabled) return;
+    void this.submitQuest(id, action === "accept-quest");
   }
 
   private onBagClick(ev: Event): void {

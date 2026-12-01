@@ -1,3 +1,5 @@
+import type { AssetLoader } from "@/engine/AssetLoader";
+import { mountHeroListAvatar } from "@/engine/heroPortraitFrameSkin";
 import type { ResourceWallet } from "@/net/bootstrapSession";
 import type { BagStack } from "@/net/bagState";
 import {
@@ -82,8 +84,9 @@ export function renderPersuadeTargetList(
   panelRoot: ParentNode | null | undefined,
   targets: PersuadeTarget[],
   selectedId: number,
+  assets?: AssetLoader,
 ): void {
-  const ul = panelRoot?.querySelector(`[data-role="${PERSUADE_TARGET_LIST_ROLE}"]`);
+  const ul = panelRoot?.querySelector<HTMLElement>(`[data-role="${PERSUADE_TARGET_LIST_ROLE}"]`);
   if (!ul) return;
   ul.innerHTML = "";
   if (!targets.length) {
@@ -107,10 +110,6 @@ export function renderPersuadeTargetList(
     li.className = "persuade-target-row hotel-candidate-row";
     li.dataset.npcCfgId = String(t.npc_cfg_id);
     if (t.npc_cfg_id === selectedId) li.classList.add("hotel-candidate-selected");
-    const face = document.createElement("span");
-    face.className = "hotel-candidate-face";
-    face.setAttribute("aria-hidden", "true");
-    face.textContent = "将";
     const body = document.createElement("span");
     body.className = "hotel-candidate-body";
     const name = document.createElement("span");
@@ -121,7 +120,8 @@ export function renderPersuadeTargetList(
     const lv = t.level != null ? `Lv${t.level} · ` : "";
     sub.textContent = `${lv}${formatPersuadeStateLabel(t.state)} · ${formatPersuadeFriendLine(t)}`;
     body.append(name, sub);
-    li.append(face, body);
+    li.append(body);
+    mountHeroListAvatar(li, t.template_cfg_id, t.display_name, assets, ul);
     ul.appendChild(li);
   }
 }

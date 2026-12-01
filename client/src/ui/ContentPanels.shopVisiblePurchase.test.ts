@@ -15,7 +15,7 @@ async function setup(offers=[food]) {
  await vi.waitFor(()=>expect(mount.querySelector('[data-offer-id="1001"]')).toBeTruthy());
  const buy=mount.querySelector<HTMLButtonElement>('[data-action="buy-offer"]')!;
  const category=(name:string)=>mount.querySelector<HTMLButtonElement>(`[data-shop-category="${name}"]`)!.click();
- const selected=()=>mount.querySelector<HTMLSelectElement>('[data-field="offer-id"]')!.value;
+ const selected=()=>mount.querySelector<HTMLInputElement>('input[name="shop-offer"]:checked')?.value ?? "";
  return {panels,mount,purchase,shelf,buy,category,selected};
 }
 it.each(["speedup","other"])("empty %s cannot buy a hidden resource offer",async category=>{
@@ -31,7 +31,7 @@ it("switching populated categories targets the displayed choice",async()=>{
  const f=await setup([food,speedup]);f.category("speedup");expect(f.selected()).toBe("1002");f.buy.click();expect(f.purchase).toHaveBeenCalledWith(1,1002,1);
 });
 it("refresh preserves a still-visible explicit selection",async()=>{
- const f=await setup([food,{...food,offer_id:1003}]);const select=f.mount.querySelector<HTMLSelectElement>('[data-field="offer-id"]')!;select.value="1003";select.dispatchEvent(new Event("change",{bubbles:true}));await (f.panels as any).refreshShop();expect(f.selected()).toBe("1003");f.buy.click();expect(f.purchase).toHaveBeenCalledWith(1,1003,1);
+ const f=await setup([food,{...food,offer_id:1003}]);f.mount.querySelector<HTMLInputElement>('input[name="shop-offer"][value="1003"]')!.click();await (f.panels as any).refreshShop();expect(f.selected()).toBe("1003");f.buy.click();expect(f.purchase).toHaveBeenCalledWith(1,1003,1);
 });
 it("error view cannot purchase its old hidden row even through synthetic dispatch",async()=>{
  const f=await setup();f.shelf.mockRejectedValueOnce(new Error("offline"));await (f.panels as any).refreshShop();expect(f.buy.disabled).toBe(true);f.buy.dispatchEvent(new MouseEvent("click",{bubbles:true}));expect(f.purchase).not.toHaveBeenCalled();

@@ -16,7 +16,7 @@ describe("formatHeroDetailConsumableStackLine (CLIENT-213)", () => {
 
   it("shows bag stack count with level and loyalty need and shortfall", () => {
     const line = formatHeroDetailConsumableStackLine(detail, [{ item_cfg_id: 2017, quantity: 1 }]);
-    expect(line).toContain("堆叠×1");
+    expect(line).toContain("持有×1");
     expect(line).toContain("升级需1");
     expect(line).toContain("忠诚需1");
     expect(line).toContain("缺口1");
@@ -24,7 +24,7 @@ describe("formatHeroDetailConsumableStackLine (CLIENT-213)", () => {
 
   it("marks sufficient when bag covers combined need", () => {
     const line = formatHeroDetailConsumableStackLine(detail, [{ item_cfg_id: 2017, quantity: 5 }]);
-    expect(line).toContain("堆叠×5");
+    expect(line).toContain("持有×5");
     expect(line).toContain("充足");
     expect(line).not.toContain("缺口");
   });

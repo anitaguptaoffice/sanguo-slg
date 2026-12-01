@@ -21,7 +21,7 @@ import { pickFirstDailyTodoQuestCfgId } from "@/net/hudTodoBadge";
 import { syncFilterChipAria } from "@/engine/artFilterChipRuntime";
 import { TODO_SCROLL_TARGET_ATTR, scrollCenterTodoTarget } from "@/ui/centerTodoScroll";
 import {
-  formatDailyQuestNextStepHint,
+  dailyQuestDisplay, formatDailyQuestNextStepHint,
   resolveDailyQuestNavAction,
   type DailyQuestNavAction,
 } from "@/net/dailyQuestObjective";
@@ -263,7 +263,6 @@ export class DailyQuestPanels {
     el.innerHTML = `
       ${productPanelHeaderHtml("日常")}
       <p class="daily-battle-report-banner hidden" data-role="daily-report-banner" data-action="daily-open-reports" role="button" tabindex="0" hidden></p>
-      <p data-role="daily-hint">日常多链；接取后由服务端自动累积进度，无需手填上报。</p>
       <div class="daily-chain-tabs" data-role="daily-chain-tabs" role="tablist" aria-label="日常链类型"></div>
       <div class="content-panel-actions">
         <button type="button" class="art-btn-primary art-btn-primary-full" data-action="refresh-daily">刷新列表</button>
@@ -369,7 +368,7 @@ export class DailyQuestPanels {
       btn.setAttribute("role", "tab");
       btn.setAttribute("aria-selected", tab.chainId === this.activeChainId ? "true" : "false");
       if (tab.chainId === this.activeChainId) btn.classList.add("active");
-      btn.textContent = `${tab.label} (${tab.chainId})`;
+      btn.textContent = tab.label;
       host.appendChild(btn);
     }
   }
@@ -411,7 +410,7 @@ export class DailyQuestPanels {
     this.selectedCfgId = id;
     this.renderList();
     scrollQuestClaimableIntoView(this.panel, this.rows, this.listFilter);
-    this.onStatus(`已定位可领取日常 #${id}`);
+    this.onStatus("已选中可领取的日常任务");
   }
 
   private renderStateSummary(): void {
@@ -686,8 +685,8 @@ export class DailyQuestPanels {
   }
 
   private async acceptDaily(): Promise<void> {
-    if (this.acceptInflight || this.listLoading ||
-      this.visibleRows().find(r => r.quest_cfg_id === this.selectedCfgId)?.state !== DAILY_QUEST_STATE_ACCEPTABLE) return;
+    const selected = this.visibleRows().find(r => r.quest_cfg_id === this.selectedCfgId);
+    if (this.acceptInflight || this.listLoading || selected?.state !== DAILY_QUEST_STATE_ACCEPTABLE) return;
     const current = this.captureCurrentPanel();
     const mounted = this.capturePanel();
     const id = this.selectedCfgId;
@@ -699,7 +698,8 @@ export class DailyQuestPanels {
     this.acceptInflight = true;
     const button = this.panel.querySelector<HTMLButtonElement>('[data-action="accept-daily"]');
     if (button) button.disabled = true;
-    this.onStatus(`接取日常 #${id}…`);
+    const title = dailyQuestDisplay(selected).title;
+    this.onStatus(`正在接取「${title}」…`);
     try {
       await this.gateway.acceptQuest(sid, id);
       if (!current()) return;
@@ -707,7 +707,7 @@ export class DailyQuestPanels {
       if (!current()) return;
       await this.refreshList();
       if (!current()) return;
-      this.onStatus(`已接取日常 #${id}`);
+      this.onStatus(`已接取「${title}」`);
     } catch (e) {
       if (!current()) return;
       this.onStatus((e as Error).message);
@@ -733,7 +733,7 @@ export class DailyQuestPanels {
     const button = this.panel.querySelector<HTMLButtonElement>('[data-action="claim-daily"]');
     if (button) button.disabled = true;
     this.setDailyFormError(null);
-    this.onStatus(`领取日常 #${id}…`);
+    this.onStatus("正在领取日常奖励…");
     try {
       const res = await claimQuestWithAssets(this.gateway, id, this.getSession, this.onSessionPatch) as { quest?: DailyQuestRow } | null;
       if (!res || !current()) return;

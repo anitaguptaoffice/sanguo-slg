@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { expectArtPngPair } from "../../qa/artManifestAssertions";
 import type { ArtManifestV1 } from "@/engine/artManifest";
 import {
   ART_UI_PANEL_STATE_009_ASSET_IDS,
@@ -19,17 +20,14 @@ function loadManifest(): ArtManifestV1 {
 }
 
 describe("ART-UI-PANEL-STATE-009 manifest mount", () => {
-  it("lists three nine_slice asset ids (295 non-item manifest entries)", () => {
+  it("ships both PNG scales for each of the three panel states", () => {
     const manifest = loadManifest();
     expect(ART_UI_PANEL_STATE_009_ASSET_IDS).toHaveLength(3);
-    expect(manifest.assets.filter((asset) => !asset.id.startsWith("item.icon."))).toHaveLength(295);
     for (const id of ART_UI_PANEL_STATE_009_ASSET_IDS) {
-      const meta = manifest.assets.find((a) => a.id === id);
-      expect(meta).toBeTruthy();
-      expect(meta?.kind).toBe("nine_slice");
-      expect(meta?.display_size).toEqual({ w: PANEL_STATE_DISPLAY_W, h: PANEL_STATE_DISPLAY_H });
-      expect(meta?.nine_slice).toEqual({ left: 16, top: 16, right: 16, bottom: 16 });
-      expect(meta?.variants).toHaveLength(2);
+      const meta = expectArtPngPair(manifest, dirname(manifestPath), id);
+      expect(meta.kind).toBe("nine_slice");
+      expect(meta.display_size).toEqual({ w: PANEL_STATE_DISPLAY_W, h: PANEL_STATE_DISPLAY_H });
+      expect(meta.nine_slice).toEqual({ left: 16, top: 16, right: 16, bottom: 16 });
     }
   });
 

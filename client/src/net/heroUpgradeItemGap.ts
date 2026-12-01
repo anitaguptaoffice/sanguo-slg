@@ -72,8 +72,8 @@ export function evaluateHeroUpgradeItemGap(
   const owned = bagStackQuantity(bag, need.itemCfgId);
   const shortfall = Math.max(0, need.quantity - owned);
   const sufficient = shortfall === 0;
-  const name = itemLabel(need.itemCfgId);
-  const base = `#${need.itemCfgId} ${name} 需${need.quantity}/持${owned}`;
+  const name = itemLabel(need.itemCfgId, "养成道具");
+  const base = `${name} 需${need.quantity}/持${owned}`;
   const text = sufficient ? base : `${base} 缺口${shortfall}`;
   return { need, owned, shortfall, sufficient, text };
 }

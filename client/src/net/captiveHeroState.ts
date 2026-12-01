@@ -4,7 +4,7 @@ import { formatPanelGatewayErrorFromUnknown } from "@/net/contentFormValidation"
 import { itemLabel } from "@/net/contentFormat";
 import { HERO_ATTRIBUTE_ROWS, type HeroAttributes } from "@/net/heroMailState";
 
-/** M1 招降道具占位，与 internal/hero CaptiveSummonItemCfgID 对齐。 */
+/** 旧俘虏招降与免战使用同一道具库存，与服务端 CaptiveSummonItemCfgID 对齐。 */
 export const CAPTIVE_SUMMON_ITEM_CFG_ID = 2050;
 
 export type CaptiveHeroRow = {
@@ -124,7 +124,6 @@ export function formatCaptiveSummonPreviewLine(
 ): string {
   if (!captive?.hero_id) return "选择俘虏后可查看招降消耗";
   if (!preview || preview.hero_id !== captive.hero_id) return "正在预检招降消耗…";
-  if (preview.summary) return preview.summary;
   const parts: string[] = [];
   const gold = preview.gold_cost ?? 0;
   if (gold > 0) {
@@ -142,7 +141,7 @@ export function formatCaptiveSummonPreviewLine(
         : `${label}不足（需要 ${it.quantity}，当前 ${have}）`,
     );
   }
-  return parts.length ? parts.join(" · ") : "招降免费";
+  return parts.length ? parts.join(" · ") : preview.summary || "招降免费";
 }
 
 export function canAffordCaptiveSummon(

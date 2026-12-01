@@ -1,5 +1,5 @@
 import { itemLabel, questStateLabel } from "@/net/contentFormat";
-import { dailyObjectiveLabelForQuest } from "@/net/dailyQuestObjective";
+import { dailyObjectiveLabelForQuest, dailyQuestDisplay } from "@/net/dailyQuestObjective";
 import {
   DAILY_QUEST_STATE_COMPLETED,
   DAILY_QUEST_STATE_IN_PROGRESS,
@@ -35,9 +35,7 @@ const DAILY_QUEST_ITEM_REWARD_BY_CODE: Record<string, { reward_item_id: number; 
 /** 日常列表主行：标签 + cfg + 状态（进度放次行扫读）。 */
 export function formatDailyQuestRowPrimary(q: DailyQuestRow): string {
   const tag = dailyObjectiveLabelForQuest(q);
-  const id = q.quest_cfg_id ?? "?";
-  const code = q.quest_code ?? "";
-  return `[${tag}] #${id} ${code} · ${questStateLabel(q.state)}`;
+  return `[${tag}] ${dailyQuestDisplay(q).title} · ${questStateLabel(q.state)}`;
 }
 
 /** chain 400 次行进度文案（ListPlayerQuests 快照，不新 RPC）。 */

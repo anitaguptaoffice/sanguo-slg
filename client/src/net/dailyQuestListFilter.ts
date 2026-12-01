@@ -142,7 +142,7 @@ export function dailyQuestRowsForList(
 
 export function dailyQuestListEmptyMessage(filter: DailyQuestListFilter): string {
   if (filter === "all") {
-    return "（暂无日常任务，请刷新或提升君主等级）";
+    return "暂无日常任务";
   }
   return `（当前「${dailyQuestListFilterLabel(filter)}」筛选无匹配日常）`;
 }

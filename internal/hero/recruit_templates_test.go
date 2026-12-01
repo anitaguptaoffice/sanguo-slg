@@ -14,6 +14,11 @@ func TestListRecruitTemplatesNonEmpty(t *testing.T) {
 	if res.Total < 20 || len(res.Templates) != res.Total {
 		t.Fatalf("total=%d len=%d", res.Total, len(res.Templates))
 	}
+	for _, row := range res.Templates {
+		if row.Template.TemplateCfgID == MonarchTemplateCfgID {
+			t.Fatal("city monarch was offered for recruitment")
+		}
+	}
 	tpl := res.Templates[0].Template
 	if tpl.RecruitCost.Food != 5000 || tpl.RecruitItem.ItemCfgID != RecruitScrollID {
 		t.Fatalf("cost preview %+v item %+v", tpl.RecruitCost, tpl.RecruitItem)

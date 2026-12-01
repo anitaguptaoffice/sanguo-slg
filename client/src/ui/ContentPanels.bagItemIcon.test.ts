@@ -13,7 +13,8 @@ async function setup(scale: 1 | 2 = 1, skinOff = false, withAssets = true) {
     bag: [{ item_cfg_id: 2001, quantity: 2 }, { item_cfg_id: 9999, quantity: 3 }],
   };
   const list = vi.fn(async () => ({ items: session.bag }));
-  const gateway = { getBoundServerId: () => 1, listPlayerBag: list } as unknown as GatewayPort;
+  const listShopShelf = async () => ({ offers: [{ offer_id: 101, item_cfg_id: 2001 }, { offer_id: 102, item_cfg_id: 9999 }] });
+  const gateway = { getBoundServerId: () => 1, listPlayerBag: list, listShopShelf } as unknown as GatewayPort;
   const mount = document.createElement("div");
   if (skinOff) mount.dataset.artSkin = "off";
   const cached = document.createElement("img");
@@ -41,6 +42,16 @@ describe("bag item icon mount", () => {
     expect(row.querySelector(".bag-stack-name")?.textContent).toBe("谷袋·初备");
     expect(row.querySelector(".bag-stack-qty")?.textContent).toContain("2");
     expect(f.mount.querySelector('[data-item-cfg-id="9999"] .bag-item-icon')).toBeNull();
+  });
+
+  it.each([1, 2] as const)("shows the selected DPR %s item art inside the shop choice", async (scale) => {
+    const f = await setup(scale);
+    f.panels.toggleShop();
+    const offer = () => f.mount.querySelector('[data-offer-id="101"] label');
+    await vi.waitFor(() => expect(offer()?.querySelector<HTMLImageElement>("img")?.src).toBe(f.cached.src));
+    expect(offer()?.textContent).toContain("谷袋·初备");
+    expect(offer()?.querySelector("input:checked")).toBeTruthy();
+    expect(f.mount.querySelector('[data-offer-id="102"] img')).toBeNull();
   });
 
   it("keeps text when an icon errors", async () => {

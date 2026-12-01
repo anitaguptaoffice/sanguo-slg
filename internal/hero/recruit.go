@@ -123,7 +123,7 @@ func spawnHero(ps *PlayerState, t Template, now time.Time) *Hero {
 // Recruit is a mutating memory-rule helper, not a durable transaction. Its
 // caller owns the input state and random source; production uses PlanRecruit.
 func Recruit(ps *PlayerState, cat map[int32]Template, items map[int32]RecruitItemSpec, rng randomIntn, now time.Time, req RecruitRequest) (RecruitResult, error) {
-	if ps == nil || req.TemplateCfgID < 0 {
+	if ps == nil || req.TemplateCfgID < 0 || req.TemplateCfgID == MonarchTemplateCfgID {
 		return RecruitResult{}, ErrInvalidRecruit
 	}
 	if ps.Items == nil {
@@ -171,7 +171,7 @@ func Recruit(ps *PlayerState, cat map[int32]Template, items map[int32]RecruitIte
 	}
 	var cands []int32
 	for id, t := range cat {
-		if t.Pool == pool && !ownsTemplate(ps, id) {
+		if id != MonarchTemplateCfgID && t.Pool == pool && !ownsTemplate(ps, id) {
 			cands = append(cands, id)
 		}
 	}

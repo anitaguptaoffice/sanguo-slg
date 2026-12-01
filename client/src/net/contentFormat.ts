@@ -1,3 +1,7 @@
+import questCopy from "../../../spec/data/generated/quest_display.json";
+
+const catalogQuestCopy: Record<string, { title?: string; summary?: string }> = questCopy;
+
 /** 核心子集道具展示名（与 internal/content/seed/catalog.json / DATA-001 对齐，非 legacy 文案）。 */
 const ITEM_LABEL: Record<number, string> = {
   2001: "谷袋·初备",
@@ -8,7 +12,9 @@ const ITEM_LABEL: Record<number, string> = {
   2005: "步卒教范牌",
   2006: "骑营调令",
   2020: "远征干粮",
-  2050: "赏赐礼·伍",
+  2050: "免战牌",
+  2060: "高阶装备图纸",
+  2061: "宝珠匣",
   2100: "急行军令",
   2101: "南海珍珠",
   2102: "松脂琥珀",
@@ -119,14 +125,18 @@ export type QuestRow = {
   progress_target?: number;
 };
 
+/** Earlier servers can omit display copy and send the objective's configuration identifiers. */
+export function questDisplay(q: QuestRow): { title: string; description: string; progress: string } {
+  const copy = catalogQuestCopy[q.quest_code ?? ""];
+  const goals = (q.objective_texts ?? []).filter(text => text && !/[_#]|\b[a-z]+\b/i.test(text));
+  const title = q.title?.trim() && q.title !== q.quest_code && !/^[a-z\d_.-]+$/i.test(q.title)
+    ? q.title.trim() : copy?.title || goals[0] || "成长任务";
+  const description = q.summary?.trim() || copy?.summary || goals.filter(text => text !== title).join("、");
+  const progress = q.progress_target ? `${q.progress_current ?? 0}/${q.progress_target}` : String(q.progress_current ?? 0);
+  return { title, description, progress };
+}
+
 export function formatQuestLine(q: QuestRow): string {
-  const id = q.quest_cfg_id ?? "?";
-  const code = q.quest_code ?? "";
-  const prog =
-    q.progress_target && q.progress_target > 0
-      ? `${q.progress_current ?? 0}/${q.progress_target}`
-      : `${q.progress_current ?? 0}`;
-  const name = q.title?.trim() || code || "任务";
-  const goals = q.objective_texts?.length ? ` · ${q.objective_texts.join("、")}` : "";
-  return `#${id} ${name}${goals} · ${questStateLabel(q.state)} · 进度 ${prog}`;
+  const { title, description, progress } = questDisplay(q);
+  return [title, description, questStateLabel(q.state), `进度 ${progress}`].filter(Boolean).join(" · ");
 }

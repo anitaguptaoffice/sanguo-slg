@@ -599,6 +599,10 @@ def generate() -> dict[str, str]:
         )
         + "\n",
         "catalog.json": build_catalog_json(items),
+        "quest_display.json": json.dumps(
+            {q["code"]: q["rewards"]["display"] for q in quests if q["rewards"].get("display")},
+            ensure_ascii=False, indent=2,
+        ) + "\n",
         "world_wild.json": build_world_wild(world_wild_src, item_by_code),
         "cfg_technic.json": json.dumps(
             {"version": 1, "technics": build_technics(technics_src)},

@@ -89,7 +89,7 @@ it("reconstructs the panel with real detail wire omissions and offers only an ex
   await flush();
   expect(f.button("expr-finish").disabled).toBe(true);
   await f.reenter();
-  expect(f.mount.querySelector('[data-role="hero-expr-summary"]')?.textContent).toContain("未提供历练状态");
+  expect(f.mount.querySelector('[data-role="hero-expr-summary"]')?.textContent).toContain("历练进度待确认");
   expect(f.button("expr-finish").textContent).toBe("领取已到期历练");
   expect(f.button("expr-finish").disabled).toBe(false);
   expect(f.button("expr-cancel").disabled).toBe(true);

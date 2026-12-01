@@ -27,7 +27,8 @@ describe("dailyQuestState", () => {
       progress_target: 5000,
     });
     expect(line).toContain("[采集]");
-    expect(line).toContain("daily_food_1");
+    expect(line).toContain("日课·筹粮");
+    expect(line).not.toContain("daily_food_1");
     expect(line).toContain("1200/5000");
     expect(line).toContain("进行中");
   });
@@ -53,6 +54,7 @@ describe("dailyQuestState", () => {
     expect(rows).toHaveLength(2);
     const pick = pickDefaultDailyQuest(rows);
     expect(pick?.quest_cfg_id).toBe(1012);
-    expect(formatDailyQuestDetail(pick)).toContain("daily_food_1");
+    expect(formatDailyQuestDetail(pick)).toContain("为城池收集五千粮食");
+    expect(formatDailyQuestDetail({ quest_cfg_id: 1012, title: "模板#1012", state: 1 })).toContain("日课·筹粮");
   });
 });

@@ -49,7 +49,7 @@ it("selects the matching protobuf row with a native title and keeps pointer and 
   expect(secondTitle.type).toBe("button");
   secondTitle.focus();
   secondTitle.click();
-  expect(s.select('[data-role="daily-detail"]').textContent).toContain("#1033");
+  expect(s.select('[data-role="daily-detail"]').textContent).toContain("日课·战备");
   expect(s.title(1033).getAttribute("aria-pressed")).toBe("true");
   expect(s.title(1012).getAttribute("aria-pressed")).toBe("false");
   expect(document.activeElement).toBe(s.title(1033));

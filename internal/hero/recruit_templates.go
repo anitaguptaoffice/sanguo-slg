@@ -40,7 +40,7 @@ func (s *Service) ListRecruitTemplates(ctx context.Context, p PlayerRef, q ListR
 	poolFilter := q.Pool
 	var rows []RecruitTemplatePreview
 	for id, t := range s.Catalog {
-		if poolFilter != "" && t.Pool != poolFilter {
+		if id == MonarchTemplateCfgID || (poolFilter != "" && t.Pool != poolFilter) {
 			continue
 		}
 		rows = append(rows, RecruitTemplatePreview{

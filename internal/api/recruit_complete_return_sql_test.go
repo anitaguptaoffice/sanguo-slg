@@ -10,18 +10,23 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-// Independently frozen at f390bcc, never learned from observed SQL. Only the
-// captured quoted schema varies. Digests cover these unqualified exact bytes.
+// Both reads need the recorded recall time to distinguish a recalled march from
+// a normal return. The lock read takes FOR UPDATE; the post-credit verification does not.
+const expectedReturnMarchRead = `SELECT army_id,origin_city_id,status,from_x,from_y,to_x,to_y,purpose,depart_at,arrive_at,return_finish_at,
+    (path OPERATOR(pg_catalog.->) -1 OPERATOR(pg_catalog.->>) 'recall_at')::pg_catalog.timestamptz FROM "march_order" WHERE server_id OPERATOR(pg_catalog.=) $1 AND march_id OPERATOR(pg_catalog.=) $2`
+
+// Expected SQL is independent of the observed trace. Only the captured quoted
+// schema varies. Digests cover these unqualified exact bytes.
 var recruitReturnSQL = []struct{ stage, digest, sql string }{
 	{"return-city", "838c2d15228c6cc089f6564c633df7895db83eeedb0834d25a6673db5e39d41c", `SELECT player_id,x,y FROM "player_city" WHERE server_id OPERATOR(pg_catalog.=) $1 AND city_id OPERATOR(pg_catalog.=) $2 FOR UPDATE`},
-	{"march-lock", "cbd560e4d04029aa8912a60b9bb82c14d597e86751752dbf083c18a11cda3af5", `SELECT army_id,origin_city_id,status,from_x,from_y,to_x,to_y,purpose,depart_at,arrive_at,return_finish_at FROM "march_order" WHERE server_id OPERATOR(pg_catalog.=) $1 AND march_id OPERATOR(pg_catalog.=) $2 FOR UPDATE`},
+	{"march-lock", "a78bfafe78c073933f385f2195fe034ac0b3751c62d6879f24fe64f244de5a15", expectedReturnMarchRead + " FOR UPDATE"},
 	{"army-lock", "0b2892ef362ac54efa8d5118e6b387239f1c5712b6dde97ec7ec6ec0cd6f0e70", `SELECT owner_player_id,status,x,y,hero_ids FROM "field_army" WHERE server_id OPERATOR(pg_catalog.=) $1 AND army_id OPERATOR(pg_catalog.=) $2 FOR UPDATE`},
 	{"troops-lock", "477ac58ec9ddc73a41356a9680a5455dc79cc409da3a57c9e56e16146ab7cb1b", `SELECT COALESCE(pg_catalog.array_agg(unit_cfg_id ORDER BY unit_cfg_id),'{}'::pg_catalog.int4[]),COALESCE(pg_catalog.array_agg(count ORDER BY unit_cfg_id),'{}'::pg_catalog.int4[]) FROM (SELECT unit_cfg_id,count FROM "army_troop" WHERE server_id OPERATOR(pg_catalog.=) $1 AND army_id OPERATOR(pg_catalog.=) $2 ORDER BY unit_cfg_id FOR UPDATE) q`},
 	{"return-credit", "2710d87cf664fa45806c90ec7dc02450d5b59572e9549c296f8364bc7ed7fbf5", `UPDATE "city_troop" SET count = $4 WHERE server_id OPERATOR(pg_catalog.=) $1 AND city_id OPERATOR(pg_catalog.=) $2 AND unit_cfg_id OPERATOR(pg_catalog.=) $3 AND count OPERATOR(pg_catalog.=) $5 AND wounded OPERATOR(pg_catalog.=) $6`},
 	{"march-done", "57c8da11b20b3a9a18780dbf92641b60efd1c96d74dc92f863e3084e6a118f45", `UPDATE "march_order" SET status = 4 WHERE server_id OPERATOR(pg_catalog.=) $1 AND march_id OPERATOR(pg_catalog.=) $2 AND army_id OPERATOR(pg_catalog.=) $3 AND origin_city_id OPERATOR(pg_catalog.=) $4 AND status OPERATOR(pg_catalog.=) 3 AND return_finish_at OPERATOR(pg_catalog.=) $5`},
 	{"army-done", "32c099b458f281a256676a21e5a9d2b15e06d2dce0bccb70813002a17ad9f924", `UPDATE "field_army" SET status = 1,x = $4,y = $5 WHERE server_id OPERATOR(pg_catalog.=) $1 AND army_id OPERATOR(pg_catalog.=) $2 AND owner_player_id OPERATOR(pg_catalog.=) $3 AND status OPERATOR(pg_catalog.=) 2 AND x OPERATOR(pg_catalog.=) $6 AND y OPERATOR(pg_catalog.=) $7 AND hero_ids OPERATOR(pg_catalog.=) $8::pg_catalog.int8[]`},
 	{"verify-stock", "19fcfaed754e041ee3dbd7e3519275f171946c5d47de72ed8e8fe40b4e0c4a2f", `SELECT pg_catalog.array_agg(unit_cfg_id ORDER BY unit_cfg_id),pg_catalog.array_agg(count ORDER BY unit_cfg_id),pg_catalog.array_agg(wounded ORDER BY unit_cfg_id) FROM "city_troop" WHERE server_id OPERATOR(pg_catalog.=) $1 AND city_id OPERATOR(pg_catalog.=) $2`},
-	{"verify-march", "5ae3b6f5cbd390581ea32c82fb113c29bdeacda88d41877564f5dc668b395f36", `SELECT army_id,origin_city_id,status,from_x,from_y,to_x,to_y,purpose,depart_at,arrive_at,return_finish_at FROM "march_order" WHERE server_id OPERATOR(pg_catalog.=) $1 AND march_id OPERATOR(pg_catalog.=) $2`},
+	{"verify-march", "864e9dec706eb3ff98bf54baf11008952d63873712d8f9fc9e1b54452033c1d5", expectedReturnMarchRead},
 	{"verify-army", "96dd228f20bb5d748c9bd1c768d3fef10fb5d646dd55bdb917b50f91bcd635c3", `SELECT owner_player_id,status,x,y,hero_ids FROM "field_army" WHERE server_id OPERATOR(pg_catalog.=) $1 AND army_id OPERATOR(pg_catalog.=) $2`},
 	{"verify-troops", "dacbc4fdd7ccead7ea111904c4be414b30003be04b9d7d55bdeead22dc616c3d", `SELECT pg_catalog.array_agg(unit_cfg_id ORDER BY unit_cfg_id),pg_catalog.array_agg(count ORDER BY unit_cfg_id) FROM "army_troop" WHERE server_id OPERATOR(pg_catalog.=) $1 AND army_id OPERATOR(pg_catalog.=) $2`},
 	{"account-hint-proof", "2889a3e527cd491fe8fd2f3ec2c60afef166755da69d6c2c4de987f5fe218453", `SELECT pg_catalog.count(DISTINCT relation) OPERATOR(pg_catalog.=) 2 FROM pg_catalog.pg_locks

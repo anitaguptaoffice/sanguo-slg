@@ -1,0 +1,174 @@
+{
+  "tutorial_build_hall": {
+    "title": "奠基治所",
+    "summary": "将官府升至二级，确立号令所出。"
+  },
+  "tutorial_recruit": {
+    "title": "延贤入幕",
+    "summary": "完成一次将领招募。"
+  },
+  "chain100_farm": {
+    "title": "垦辟良田",
+    "summary": "农田升至三级，稳住粮源。"
+  },
+  "chain100_lumber": {
+    "title": "整饬林场",
+    "summary": "伐木场二级，保障城建木料。"
+  },
+  "chain100_barracks": {
+    "title": "开营整训",
+    "summary": "兵营升至二级，解锁基础征募。"
+  },
+  "chain200_wall": {
+    "title": "修筑城垣",
+    "summary": "城墙一级，提升城防评级。"
+  },
+  "chain200_iron": {
+    "title": "开炉冶铁",
+    "summary": "铁矿升至二级，支撑军械。"
+  },
+  "chain200_hall5": {
+    "title": "府库充盈",
+    "summary": "官府五级，解锁更多政令。"
+  },
+  "chain300_train_inf": {
+    "title": "步阵成军",
+    "summary": "累计训练步兵两百名。"
+  },
+  "chain300_train_cav": {
+    "title": "铁骑集结",
+    "summary": "累计训练骑兵八十名。"
+  },
+  "chain300_recruit2": {
+    "title": "再开贤馆",
+    "summary": "完成第二次将领招募。"
+  },
+  "daily_food_1": {
+    "title": "日课·筹粮",
+    "summary": "为城池收集五千粮食。"
+  },
+  "daily_wood_1": {
+    "title": "日课·备木",
+    "summary": "收集四千木材。"
+  },
+  "daily_train_1": {
+    "title": "日课·操练",
+    "summary": "今日训练任意兵种五十名。"
+  },
+  "daily_recruit_1": {
+    "title": "日课·访贤",
+    "summary": "进行一次招募。"
+  },
+  "side_envoy": {
+    "title": "使节抵城",
+    "summary": "官府三级后接待使节。"
+  },
+  "side_forge": {
+    "title": "试炉锻铁",
+    "summary": "交付铁砂试开锻炉。"
+  },
+  "side_scout": {
+    "title": "拼合舆图",
+    "summary": "收集三份舆图残卷。"
+  },
+  "chain500_mill": {
+    "title": "修葺磨坊",
+    "summary": "磨坊一级，提高粮秣加工。"
+  },
+  "chain500_store": {
+    "title": "扩建仓廪",
+    "summary": "仓廪二级，提升储粮上限（占位）。"
+  },
+  "chain500_road": {
+    "title": "铺筑驿道",
+    "summary": "交付木材铺驿道。"
+  },
+  "chain500_well": {
+    "title": "开凿井渠",
+    "summary": "官府四级并收集粮食。"
+  },
+  "chain500_tax": {
+    "title": "清账赋税",
+    "summary": "收集银铤充实府库。"
+  },
+  "chain600_archer": {
+    "title": "弓队成列",
+    "summary": "训练弓兵六十名。"
+  },
+  "chain600_siege": {
+    "title": "器械整备",
+    "summary": "训练器械五具。"
+  },
+  "chain600_wall2": {
+    "title": "加高城墙",
+    "summary": "城墙升至二级。"
+  },
+  "chain600_drill": {
+    "title": "校场操演",
+    "summary": "任意兵种训练一百名。"
+  },
+  "chain600_banner": {
+    "title": "立旗誓师",
+    "summary": "收集木材与铁砂。"
+  },
+  "chain600_recruit3": {
+    "title": "三顾贤馆",
+    "summary": "累计招募三名将领。"
+  },
+  "daily_iron_1": {
+    "title": "日课·冶铁",
+    "summary": "收集三千铁砂。"
+  },
+  "daily_silver_1": {
+    "title": "日课·理财",
+    "summary": "收集二百银铤。"
+  },
+  "daily_build_1": {
+    "title": "日课·营造",
+    "summary": "完成一次建造升级（占位）。"
+  },
+  "daily_march_1": {
+    "title": "日课·战备",
+    "summary": "使用行军干粮一次。"
+  },
+  "side_treaty": {
+    "title": "草拟盟约",
+    "summary": "官府六级后筹备盟约。"
+  },
+  "side_banquet": {
+    "title": "庆功小宴",
+    "summary": "交付粮食举办宴席。"
+  },
+  "side_merit": {
+    "title": "记功授勋",
+    "summary": "收集功勋铜章五枚。"
+  },
+  "side_lantern": {
+    "title": "点灯祈福",
+    "summary": "节庆点灯换资源。"
+  },
+  "daily_wave9_01": {
+    "title": "日课·积木·1",
+    "summary": "第 1 轮日常：收集一批木材。"
+  },
+  "daily_wave9_02": {
+    "title": "日课·积铁·2",
+    "summary": "第 2 轮日常：收集一批铁材。"
+  },
+  "daily_wave9_03": {
+    "title": "日课·积粮·3",
+    "summary": "第 3 轮日常：收集一批粮材。"
+  },
+  "daily_wave9_04": {
+    "title": "日课·积木·4",
+    "summary": "第 4 轮日常：收集一批木材。"
+  },
+  "daily_wave9_05": {
+    "title": "日课·积铁·5",
+    "summary": "第 5 轮日常：收集一批铁材。"
+  },
+  "daily_wave9_06": {
+    "title": "日课·积粮·6",
+    "summary": "第 6 轮日常：收集一批粮材。"
+  }
+}

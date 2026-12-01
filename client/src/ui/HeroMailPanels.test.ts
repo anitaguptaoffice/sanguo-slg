@@ -414,7 +414,8 @@ describe("HeroMailPanels", () => {
     expect(detail?.querySelector(".hero-detail-name")?.textContent).toContain("玄德");
     expect(detail?.querySelector(".hero-detail-level")?.textContent).toContain("Lv2");
     expect(detail?.querySelector(".hero-attr-table")).toBeTruthy();
-    expect(detail?.textContent).toContain("UseConsumable");
+    expect(detail?.textContent).toContain("可在背包中使用将领养成道具");
+    expect(detail?.textContent).not.toContain("content.v1");
   });
 
   it("mounts placeholder avatar/bust frames for template 1001 when art assets load", async () => {
@@ -2370,7 +2371,8 @@ describe("HeroMailPanels", () => {
       expect(listCaptiveHeroes).toHaveBeenCalledWith(1);
       expect(trySummonCaptive).toHaveBeenCalledWith(1, 1, 55);
       const preview = mount.querySelector('[data-role="captive-hero-preview"]');
-      expect(preview?.textContent).toContain("黄金800");
+      expect(preview?.textContent).toContain("金币 800");
+      expect(preview?.textContent).toContain("免战牌×1");
       const summonBtn = mount.querySelector('[data-action="captive-summon-confirm"]') as HTMLButtonElement;
       expect(summonBtn.disabled).toBe(false);
       summonBtn.dispatchEvent(new Event("click", { bubbles: true }));

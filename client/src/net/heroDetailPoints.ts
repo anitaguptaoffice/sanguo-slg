@@ -211,7 +211,7 @@ export function formatHeroPointAllocSummary(detail: HeroDetail | null | undefine
   if (unsupported) return unsupported;
   const rem = heroPointRemaining(detail);
   const budget = heroPointBudget(detail.level);
-  if (rem == null || heroPointUsed(detail) == null) return "潜力分配未知 · 加点与洗点以服务端结果为准";
+  if (rem == null || heroPointUsed(detail) == null) return "潜力分配未知，可尝试加点或洗点。";
   const f = detail.force_add ?? 0;
   const i = detail.intel_add ?? 0;
   const p = detail.politics_add ?? 0;

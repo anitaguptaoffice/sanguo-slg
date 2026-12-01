@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -20,6 +21,81 @@ import (
 func registrationServer(t *testing.T) (*Server, *pgxpool.Pool, time.Time, *bytes.Buffer) {
 	t.Helper()
 	return registrationServerOnPool(t, walletBoundaryPool(t, true))
+}
+
+func TestCityMonarchRestorePreservesLegacyHeroesPG(t *testing.T) {
+	pool := walletBoundaryPool(t, true)
+	ctx := context.Background()
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := tx.Rollback(ctx); err != nil {
+			t.Errorf("rollback monarch test transaction: %v", err)
+		}
+	}()
+	// Private tables inherit the real hero columns. Omit the later template-uniqueness
+	// index to exercise recovery of old installations containing two copies.
+	_, err = tx.Exec(ctx, `
+		CREATE TEMP TABLE player (server_id int, player_id bigint, display_name text);
+		CREATE TEMP TABLE player_city (server_id int, player_id bigint);
+		CREATE TEMP TABLE player_hero (LIKE player_hero INCLUDING DEFAULTS);
+		CREATE UNIQUE INDEX ON player_hero(server_id, player_id) WHERE is_monarch;
+		CREATE TEMP SEQUENCE player_hero_id_seq START WITH 100;
+		INSERT INTO cfg_hero_template(template_cfg_id,code,name,rarity,base_stats)
+			VALUES (9900,'monarch','君主',5,'{"force":72,"intel":75,"politics":88,"command":78}')
+			ON CONFLICT (template_cfg_id) DO NOTHING;
+		INSERT INTO player VALUES (1,1,'旧君'),(1,2,'新君'),(1,3,'别府'),(1,4,'无城');
+		INSERT INTO player_city VALUES (1,1),(1,2),(1,3);
+		INSERT INTO player_hero(server_id,hero_id,player_id,template_cfg_id,display_name,level,exp,loyalty,
+			force,intel,politics,command,status,created_at,is_monarch) VALUES
+			(1,14,1,9900,'旧名甲',5,31,81,72,74,85,73,1,now(),false),
+			(1,11,1,9900,'旧名乙',9,45,97,83,99,87,69,2,now(),false),
+			(1,18,3,9900,'原君主',7,50,90,70,73,85,83,1,now(),true);
+		CREATE TEMP TABLE original_heroes AS SELECT hero_id, to_jsonb(h) - 'is_monarch' AS expected FROM player_hero h;
+	`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	migration, err := os.ReadFile("../../spec/db/m5_006_restore_city_monarchs.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{"runtime", "migration"} {
+		if _, err = tx.Exec(ctx, "SAVEPOINT original"); err != nil {
+			t.Fatal(err)
+		}
+		for i := 0; i < 2; i++ {
+			if path == "migration" {
+				_, err = tx.Exec(ctx, string(migration))
+			} else {
+				for _, playerID := range []int64{1, 2, 3} {
+					if err = initializeMonarch(ctx, tx, 1, playerID); err != nil {
+						break
+					}
+				}
+			}
+			if err != nil {
+				t.Fatalf("%s: %v", path, err)
+			}
+		}
+		var good bool
+		err = tx.QueryRow(ctx, `SELECT
+			(SELECT count(*) FROM player_hero) = 4
+			AND (SELECT array_agg(hero_id ORDER BY hero_id) FROM player_hero WHERE is_monarch AND player_id IN (1,3)) = ARRAY[11,18]::bigint[]
+			AND EXISTS (SELECT FROM player_hero WHERE player_id=2 AND is_monarch AND template_cfg_id=9900)
+			AND NOT EXISTS (SELECT FROM original_heroes o LEFT JOIN player_hero h USING(hero_id)
+				WHERE (to_jsonb(h)-'is_monarch') IS DISTINCT FROM o.expected)`).Scan(&good)
+		if err != nil || !good {
+			var rows string
+			_ = tx.QueryRow(ctx, `SELECT coalesce(string_agg(format('%s:%s:%s',player_id,hero_id,is_monarch), ',' ORDER BY hero_id),'') FROM player_hero`).Scan(&rows)
+			t.Fatalf("%s did not preserve the old heroes and create exactly one missing monarch: rows=%s err=%v", path, rows, err)
+		}
+		if _, err = tx.Exec(ctx, "ROLLBACK TO SAVEPOINT original"); err != nil {
+			t.Fatal(err)
+		}
+	}
 }
 
 func registrationServerOnPool(t *testing.T, pool *pgxpool.Pool) (*Server, *pgxpool.Pool, time.Time, *bytes.Buffer) {

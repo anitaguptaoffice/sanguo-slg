@@ -154,8 +154,8 @@
         },
         "template_cfg_id": {
           "type": "integer",
-          "minimum": 1001,
-          "description": "cfg_hero_template.template_cfg_id (DATA-002). Required when kind is hero_avatar or hero_bust."
+          "anyOf": [{ "const": 0 }, { "minimum": 1001 }],
+          "description": "Hero template ID. Zero denotes the anonymous hotel retainer portrait."
         },
         "tags": { "type": "array", "items": { "type": "string" } }
       },
