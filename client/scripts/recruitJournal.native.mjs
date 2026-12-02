@@ -84,6 +84,7 @@ async function launch() {
     const known = url.pathname === rawQuery || url.pathname === '/favicon.ico' ||
       /^\/src\/net\/(recruitJournal|loadProto|recruitV2Codec)\.ts$/.test(url.pathname) ||
       peerURL && url.pathname.startsWith('/src/') && url.pathname.endsWith('.ts') ||
+      peerURL && url.pathname === '/@fs' + repo + '/spec/data/generated/quest_display.json' ||
       url.pathname.startsWith('/proto/sanguo/') && url.pathname.endsWith('.proto') ||
       url.pathname.startsWith('/@fs' + repo + '/spec/proto/sanguo/') && url.pathname.endsWith('.proto');
     const dependency = url.pathname.startsWith('/@fs' + profile + '/vite-cache/deps/') ||
@@ -628,10 +629,10 @@ try {
     assert.deepEqual(await dump(), raw);
     return after.slice(0, 3);
   });
-  const begin = async () => {
+  const begin = async (recruitIntent = intent) => {
     await reset();
     await ev(() => fixture.openSubmission());
-    const saved = await prepare();
+    const saved = await prepare(null, recruitIntent);
     await ev(() => fixture.start());
     await page.waitForFunction(() => fixture.sent.length === 1);
     const [keys, rows, , slots] = await dump();
@@ -642,6 +643,23 @@ try {
     return saved;
   };
   const respond = (code, patch) => ev(({ code, patch }) => { fixture.reply(code, patch); return fixture.result; }, { code, patch });
+  await test('retains a cavalry receipt and accepts the next scout order', 'both receipts survive a journal reopen', async () => {
+    const cavalry = { ...intent, unit_cfg_id: 12 };
+    const scouts = { ...intent, unit_cfg_id: 7 };
+    const saved = await begin(cavalry);
+    assert.equal(await respond(0, { unit_cfg_id: cavalry.unit_cfg_id }), 'accepted');
+    await ev(() => fixture.openSubmission());
+    const first = await ev(() => fixture.inspect());
+    assert.deepEqual([first[0], first[1], first[3]], ['accepted', saved[0], cavalry]);
+    await prepare(first[1], scouts);
+    await ev(() => fixture.start());
+    await page.waitForFunction(() => fixture.sent.length === 1);
+    assert.equal(await respond(0, { queue_id: '2', unit_cfg_id: scouts.unit_cfg_id }), 'accepted');
+    await ev(() => fixture.open());
+    const second = await ev(() => fixture.inspect());
+    assert.deepEqual([second[0], second[3]], ['accepted', scouts]);
+    return [first[3].unit_cfg_id, second[3].unit_cfg_id];
+  });
   await test('scope Web Lock and same-key replay after lost reply', 'one send at a time; sticky uncertainty', async () => {
     const saved = await begin();
     const tab = await boot(await ctx.newPage());
