@@ -44,7 +44,7 @@ func (s *Server) handleStartBuildingUpgrade(ctx context.Context, pkt *commonv1.C
 		return nil, err
 	}
 	city = s.citySnapshot(req.GetCityId())
-	level := int32(1)
+	level := int32(0)
 	if city != nil {
 		if inst := city.Buildings[req.GetSlotKey()]; inst != nil {
 			level = inst.Level
@@ -54,13 +54,22 @@ func (s *Server) handleStartBuildingUpgrade(ctx context.Context, pkt *commonv1.C
 	if !res.FinishAt.IsZero() {
 		finishMS = res.FinishAt.UnixMilli()
 	}
+	startMS := int64(0)
+	if !res.StartedAt.IsZero() {
+		startMS = res.StartedAt.UnixMilli()
+	}
+	buildingFinishMS := int64(0)
+	if res.InProgress {
+		buildingFinishMS = finishMS
+	}
 	_ = s.prestigeService().Add(ctx, pc.ServerID, pc.PlayerID, 10)
 	data, err := marshal(&domesticv1.StartBuildingUpgradeResponse{
 		Building: &apicommon.CityBuilding{
-			SlotKey:           req.GetSlotKey(),
-			BuildingCfgId:     req.GetBuildingCfgId(),
-			Level:             level,
-			UpgradeFinishAtMs: finishMS,
+			SlotKey:            req.GetSlotKey(),
+			BuildingCfgId:      req.GetBuildingCfgId(),
+			Level:              level,
+			UpgradeFinishAtMs:  buildingFinishMS,
+			UpgradeStartedAtMs: startMS,
 		},
 		Wallet:     walletProto(res.Wallet),
 		QueueId:    res.JobID,
@@ -120,21 +129,21 @@ func (s *Server) handleGetCityState(ctx context.Context, pkt *commonv1.ClientPac
 		return errResp(pkt.GetTraceId(), commonv1.ErrorCode_WORLD_CITY_NOT_FOUND, "city not found"), nil
 	}
 	s.questFlushBuildCompletions(ctx, pc.ServerID, city.PlayerID, city)
-	finishBySlot := domestic.ActiveUpgradeFinishBySlot(city)
-	buildings := make([]*apicommon.CityBuilding, 0, len(city.Buildings))
+	activeBySlot := domestic.ActiveUpgradeBySlot(city)
+	buildings := make([]*apicommon.CityBuilding, 0, len(city.Buildings)+len(activeBySlot))
 	for slot, inst := range city.Buildings {
-		finishMS := int64(0)
-		if t, ok := finishBySlot[slot]; ok {
-			finishMS = t.UnixMilli()
-		}
-		buildings = append(buildings, &apicommon.CityBuilding{
-			SlotKey:           slot,
-			BuildingCfgId:     inst.CfgID,
-			Level:             inst.Level,
-			UpgradeFinishAtMs: finishMS,
-		})
+		row := &apicommon.CityBuilding{SlotKey: slot, BuildingCfgId: inst.CfgID, Level: inst.Level}
+		setBuildingUpgradeTimes(row, activeBySlot[slot])
+		buildings = append(buildings, row)
 	}
-	prod := cityProductionRatesPerHour(city, domestic.DefaultCatalog(), s.ownedFieldBonus(ctx, pc.ServerID, city.ID))
+	for slot, job := range activeBySlot {
+		if city.Buildings[slot] == nil {
+			row := &apicommon.CityBuilding{SlotKey: slot, BuildingCfgId: job.CfgID}
+			setBuildingUpgradeTimes(row, job)
+			buildings = append(buildings, row)
+		}
+	}
+	prod := s.domestic.ProductionRatesPerHour(city, s.ownedFieldBonus(ctx, pc.ServerID, city.ID))
 	data, err := marshal(&domesticv1.GetCityStateResponse{
 		Wallet:          walletProto(city.Wallet),
 		Buildings:       buildings,
@@ -146,6 +155,16 @@ func (s *Server) handleGetCityState(ctx context.Context, pkt *commonv1.ClientPac
 		return nil, err
 	}
 	return okResp(pkt.GetTraceId(), data), nil
+}
+
+func setBuildingUpgradeTimes(row *apicommon.CityBuilding, job *domestic.BuildJob) {
+	if job == nil {
+		return
+	}
+	row.UpgradeFinishAtMs = job.FinishAt.UnixMilli()
+	if !job.StartedAt.IsZero() {
+		row.UpgradeStartedAtMs = job.StartedAt.UnixMilli()
+	}
 }
 
 func walletProto(w domestic.Resources) *apicommon.ResourceWallet {

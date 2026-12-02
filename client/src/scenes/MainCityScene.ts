@@ -490,7 +490,7 @@ export class MainCityScene implements Scene {
       () => `${this.gateway.getSessionId()}:${this.session?.serverId}:${this.session?.player.player_id}`);
     this.cityStatePoll = new CityStatePoll({
       fetch: this.cityStateFetch,
-      isPanelVisible: () => this.isAnyPanelVisible(),
+      isPanelVisible: () => this.citySceneMode === "outer" || this.isAnyPanelVisible(),
       onState: (state) => { if (currentScene()) this.applyCityStatePoll(state); },
     });
     this.hudTodoBadgePoll = new HudTodoBadgePoll({
@@ -646,7 +646,7 @@ export class MainCityScene implements Scene {
     const parent = ctx.layoutFrame;
     parent.classList.add("main-city-frame");
     this.slotUpgradeOverlay = new MainCitySlotUpgradeOverlay(parent.querySelector<HTMLElement>("#city-stage") ?? parent);
-    this.slotUpgradeOverlay.setSlots(citySlotsForMode(this.citySceneMode));
+    this.slotUpgradeOverlay.setSlots(this.citySceneMode === "outer" ? [] : citySlotsForMode("inner"));
     this.slotUpgradeOverlay.attach();
     this.domesticSlotStrip = new MainCityDomesticSlotStrip(
       parent,
@@ -654,6 +654,12 @@ export class MainCityScene implements Scene {
       () => this.session,
       (slotKey) => this.activateMainCitySlot(slotKey),
       () => this.citySceneMode,
+      (slot, level) => {
+        const id = slot.asset_id ?? `mc.building.${slot.slot_key}.v1`;
+        const tier = buildingTier(level);
+        return ((tier > 1 ? this.assets.getImageForAsset(`${id}.lv${tier}`) : undefined) ??
+          this.assets.getImageForAsset(id))?.img.src;
+      },
     );
     this.domesticSlotStrip.attach();
     parent.appendChild(this.toolbar);
@@ -1029,6 +1035,9 @@ export class MainCityScene implements Scene {
         this.renderHud();
       },
       () => {
+        if (!currentScene()) return;
+        this.cityStateFetch.clear();
+        this.syncSlotUpgradeOverlay();
         this.renderHud();
         if (this.gateway.preparedRecruit === true) void this.cityStatePoll.pollOnce();
       },
@@ -1267,7 +1276,7 @@ export class MainCityScene implements Scene {
     this.domesticSlotStrip?.detach();
     this.slotUpgradeOverlay?.detach();
     this.hud?.classList.remove("city-hud", "art-chrome-hud");
-    this.layoutFrame?.classList.remove("main-city-frame");
+    this.layoutFrame?.classList.remove("main-city-frame", "city-outer");
     this.disposeToolbarDrawer?.();
     this.toolbar?.remove();
     this.militaryPanel?.remove();
@@ -1411,8 +1420,8 @@ export class MainCityScene implements Scene {
     if (action === "refresh") void this.refreshState();
     if (action === "toggle-city-scene") {
       this.citySceneMode = this.citySceneMode === "inner" ? "outer" : "inner";
-      this.slotUpgradeOverlay?.setSlots(citySlotsForMode(this.citySceneMode));
-      this.slotUpgradeOverlay?.sync(this.session?.buildings, Date.now());
+      this.slotUpgradeOverlay?.setSlots(this.citySceneMode === "outer" ? [] : citySlotsForMode("inner"));
+      this.syncSlotUpgradeOverlay();
       this.activeDomesticSlotKey = null;
       this.clearSlotHover?.();
       this.buildingPanel.close();
@@ -2245,6 +2254,7 @@ export class MainCityScene implements Scene {
   }
 
   private slotAtPoint(point: { x: number; y: number }): MainCitySlotDef | undefined {
+    if (this.citySceneMode === "outer") return undefined;
     let top: MainCitySlotDef | undefined;
     for (const slot of citySlotsForMode(this.citySceneMode)) {
       if (this.pointInRect(point, slot.hit) && (!top || slot.z > top.z)) top = slot;
@@ -3297,6 +3307,7 @@ export class MainCityScene implements Scene {
   }
 
   private syncSlotUpgradeOverlay(): void {
+    this.layoutFrame?.classList.toggle("city-outer", this.citySceneMode === "outer");
     this.slotUpgradeOverlay?.sync(this.session?.buildings, Date.now());
     this.domesticSlotStrip?.sync();
   }
@@ -4107,26 +4118,35 @@ export class MainCityScene implements Scene {
   draw(c2d: CanvasRenderingContext2D): void {
     const vp = this.getViewport();
     c2d.save();
+    const outer = this.citySceneMode === "outer";
+    const fieldArt = outer && (this.assets.getImageForAsset("mc.bg.outer_fields.v1") ?? this.assets.getImageForAsset("mc.bg.plateau.v1"));
+    if (fieldArt) {
+      const { naturalWidth, naturalHeight } = fieldArt.img;
+      const scale = Math.max(vp.cssWidth / naturalWidth, vp.cssHeight / naturalHeight);
+      const width = naturalWidth * scale;
+      const height = naturalHeight * scale;
+      c2d.drawImage(fieldArt.img, (vp.cssWidth - width) / 2, (vp.cssHeight - height) / 2, width, height);
+    }
     applyLayoutTransform(c2d, vp);
 
     // HUD / toolbar chrome is DOM-only (ART-CHROME-006); canvas leaves top/bottom clear.
 
-    const bg = this.citySceneMode === "inner"
-      ? this.assets.getImageForAsset("mc.bg.courtyard.v1") ?? this.assets.getImageForAsset("mc.bg.plateau.v1")
-      : this.assets.getImageForAsset("mc.bg.plateau.v1");
-    if (bg) {
-      c2d.drawImage(bg.img, 0, STAGE_TOP_Y, LAYOUT_FRAME.w, STAGE_HEIGHT);
-    } else {
-      c2d.fillStyle = "#3d5c3a";
-      c2d.fillRect(0, STAGE_TOP_Y, LAYOUT_FRAME.w, STAGE_HEIGHT);
-    }
+    if (!outer) {
+      const bg = this.assets.getImageForAsset("mc.bg.courtyard.v1") ?? this.assets.getImageForAsset("mc.bg.plateau.v1");
+      if (bg) {
+        c2d.drawImage(bg.img, 0, STAGE_TOP_Y, LAYOUT_FRAME.w, STAGE_HEIGHT);
+      } else {
+        c2d.fillStyle = "#3d5c3a";
+        c2d.fillRect(0, STAGE_TOP_Y, LAYOUT_FRAME.w, STAGE_HEIGHT);
+      }
 
-    const buildingLevels = new Map(
-      (this.session?.buildings ?? []).map((b) => [b.slot_key ?? "", b] as const),
-    );
-    const sorted = [...citySlotsForMode(this.citySceneMode)].sort((a, b) => a.z - b.z);
-    for (const slot of sorted) {
-      this.drawSlot(c2d, slot, buildingLevels.get(slot.slot_key));
+      const buildingLevels = new Map(
+        (this.session?.buildings ?? []).map((b) => [b.slot_key ?? "", b] as const),
+      );
+      const sorted = [...citySlotsForMode("inner")].sort((a, b) => a.z - b.z);
+      for (const slot of sorted) {
+        this.drawSlot(c2d, slot, buildingLevels.get(slot.slot_key));
+      }
     }
 
     // Top-bar wallet icons/amounts: DOM only (`appendHudResourceStrip` in renderHud). Canvas draws

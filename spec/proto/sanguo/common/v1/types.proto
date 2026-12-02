@@ -58,6 +58,8 @@ message CityBuilding {
   int32 level = 3;
   // 升级完成时间（Unix 毫秒）；0 表示未在升级。
   int64 upgrade_finish_at_ms = 4;
+  // Actual job start (Unix milliseconds); zero means unknown or inactive.
+  int64 upgrade_started_at_ms = 5;
 }
 
 // 城池驻防兵力一行，对应 city_troop。
