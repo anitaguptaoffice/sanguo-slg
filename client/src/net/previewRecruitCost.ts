@@ -8,6 +8,7 @@ import {
 import {
   scaleTroopRecruitCost,
   troopRecruitSpecForCfgId,
+  type TroopRecruitSpec,
   type TroopRecruitResourceCost,
 } from "@/net/troopRecruitCatalog";
 
@@ -53,8 +54,8 @@ export function previewRecruitCost(
   troopCfgId: number,
   qty: number,
   wallet: ResourceWallet | undefined,
+  spec: TroopRecruitSpec | undefined = troopRecruitSpecForCfgId(troopCfgId),
 ): RecruitCostPreview | null {
-  const spec = troopRecruitSpecForCfgId(troopCfgId);
   if (!spec) return null;
   const count = Math.floor(qty);
   if (!Number.isSafeInteger(count) || count <= 0) return null;

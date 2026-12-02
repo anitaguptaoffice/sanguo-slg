@@ -12,6 +12,7 @@ import (
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protodesc"
 	"google.golang.org/protobuf/reflect/protoreflect"
+	"google.golang.org/protobuf/types/descriptorpb"
 )
 
 func TestRecruitV2Descriptors(t *testing.T) {
@@ -48,14 +49,39 @@ func TestRecruitV2Descriptors(t *testing.T) {
 	if f.Message().FullName() != "sanguo.military.v1.RecruitAcceptance" {
 		t.Fatal("acceptance has the wrong message type")
 	}
+	reportMarch := (&BattleReportView{}).ProtoReflect().Descriptor().Fields().ByNumber(3)
+	if reportMarch == nil || reportMarch.Name() != "march" || reportMarch.Kind() != protoreflect.MessageKind ||
+		reportMarch.Message().FullName() != "sanguo.military.v1.BattleReportMarch" {
+		t.Fatal("battle report context is not an additive field")
+	}
+	reportLink := (&MarchSummary{}).ProtoReflect().Descriptor().Fields().ByNumber(14)
+	if reportLink == nil || reportLink.Name() != "report_id" || reportLink.Kind() != protoreflect.Int64Kind {
+		t.Fatal("march report link is not an additive field")
+	}
 	// Hash the complete legacy FileDescriptorProto, retaining all old messages,
 	// enums, field options, imports, package, syntax and go_package.
 	d := protodesc.ToFileDescriptorProto(File_sanguo_military_v1_military_proto)
 	legacy := d.MessageType[:0]
 	for _, m := range d.MessageType {
 		switch m.GetName() {
-		case "RecruitTroopV2Request", "RecruitTroopV2Response", "RecruitAcceptance":
+		case "RecruitTroopV2Request", "RecruitTroopV2Response", "RecruitAcceptance", "BattleReportMarch":
 		default:
+			added := int32(0)
+			switch m.GetName() {
+			case "BattleReportView":
+				added = 3
+			case "MarchSummary":
+				added = 14
+			}
+			if added != 0 {
+				old := make([]*descriptorpb.FieldDescriptorProto, 0, len(m.Field)-1)
+				for _, field := range m.Field {
+					if field.GetNumber() != added {
+						old = append(old, field)
+					}
+				}
+				m.Field = old
+			}
 			legacy = append(legacy, m)
 		}
 	}

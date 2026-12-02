@@ -105,6 +105,7 @@ message MarchSummary {
   int64 return_finish_at_ms = 12;
   // 当前军团编制。
   repeated sanguo.common.v1.CityTroopStack troops = 13;
+  int64 report_id = 14;
 }
 
 // route: military.v1.StartMarch
@@ -178,9 +179,18 @@ message BattleRound {
   int32 defender_to_att_hp = 5;
 }
 
+message BattleReportMarch {
+  // The current return state and march ID are visible only to the attacker.
+  int64 march_id = 1;
+  int32 purpose = 2;
+  // returning, returned, no_survivors, or absent when unavailable.
+  string return_state = 3;
+}
+
 message BattleReportView {
   BattleReportSummary summary = 1;
   BattleReportDetail detail = 2;
+  BattleReportMarch march = 3;
 }
 
 // route: military.v1.GetBattleReport

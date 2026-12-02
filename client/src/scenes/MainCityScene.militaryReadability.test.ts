@@ -8,11 +8,13 @@ const markup = readFileSync("src/scenes/MainCityScene.ts", "utf8")
 afterEach(() => { document.body.replaceChildren(); });
 
 describe("military panel readability", () => {
-  it("keeps the base march form readouts and the primary submit action", () => {
+  it("shows destination, formation and travel readouts in the dispatch view", () => {
     document.body.innerHTML = `<div id="layout-frame"><div class="military-panel">${markup}</div></div>`;
     const panel = document.querySelector<HTMLElement>(".military-panel")!;
-    expect(panel.querySelector('[data-role="march-form-summary"]')).not.toBeNull();
-    expect(panel.querySelector('[data-role="march-form-summary-warn"]')).not.toBeNull();
+    expect(panel.querySelector('[data-role="march-destination-name"]')).not.toBeNull();
+    expect(panel.querySelector('[data-role="march-travel-time"]')).not.toBeNull();
+    expect(panel.querySelector('[data-role="march-force-cost"]')).not.toBeNull();
+    expect(panel.querySelector('[data-role="march-troop-meter"]')).not.toBeNull();
     expect(panel.querySelector('[data-role="march-form-error"]')).not.toBeNull();
     expect(panel.querySelector('[data-role="march-intel-last-troops"]')).not.toBeNull();
     expect(panel.querySelector('[data-action="march"]')?.textContent).toContain("出征");

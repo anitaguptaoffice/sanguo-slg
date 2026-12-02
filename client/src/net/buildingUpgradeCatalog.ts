@@ -1,3 +1,5 @@
+import { buildings } from "../../../spec/data/generated/cfg_building.json";
+
 /** 与 internal/domestic DefaultCatalog + params.yml domestic.build 对齐（客户端只读预览，非 spec 真源）。 */
 export const BUILDING_UPGRADE_COST_GROWTH = 1.6;
 export const BUILDING_UPGRADE_TIME_GROWTH = 1.5;
@@ -47,4 +49,10 @@ export const BUILDING_UNLOCK_HALL: Record<number, number> = {
 
 export function buildingUpgradeSpecForCfgId(cfgId: number): BuildingUpgradeSpec | undefined {
   return BUILDING_UPGRADE_SPECS[cfgId];
+}
+
+export function buildingNamesUnlockedAtHallLevel(level: number, occupied?: ReadonlySet<number>): string[] {
+  return buildings.filter((building) =>
+    building.unlock_hall === level && !occupied?.has(building.building_cfg_id),
+  ).map((building) => building.name);
 }

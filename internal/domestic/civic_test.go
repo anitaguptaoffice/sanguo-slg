@@ -66,7 +66,7 @@ func TestCivicDecrees(t *testing.T) {
 		t.Fatalf("tax over 30: %v", err)
 	}
 	view, err := h.ApplyCivicDecree(ctx, 1, DecreeSetTax, 20, "")
-	if err != nil || view.TaxRate != 20 {
+	if err != nil || view.TaxRate != 20 || view.TargetMorale != 60 {
 		t.Fatalf("tax: %+v %v", view, err)
 	}
 	if _, err = h.ApplyCivicDecree(ctx, 1, DecreeSetWorkRate, 10, ""); err != ErrCivicInvalid {
@@ -79,12 +79,18 @@ func TestCivicDecrees(t *testing.T) {
 		t.Fatalf("pacify without gold: %v", err)
 	}
 	h.cities[1].Gold = 200
+	before, err := h.Civic(ctx, 1)
+	if err != nil || before.PacifyGoldCost != 100 || before.PacifyGain <= 0 {
+		t.Fatalf("pacify terms: %+v %v", before, err)
+	}
 	if view, err = h.ApplyCivicDecree(ctx, 1, DecreePacify, 0, ""); err != nil || view.Gold != 100 || view.Morale < 80 {
 		t.Fatalf("pacify: %+v %v", view, err)
 	}
 	food, wood := h.cities[1].Wallet.Food, h.cities[1].Wallet.Wood
+	terms := view
 	if view, err = h.ApplyCivicDecree(ctx, 1, DecreeLevy, 0, ""); err != nil ||
-		h.cities[1].Wallet.Food <= food || h.cities[1].Wallet.Wood <= wood || view.Morale > 100 {
+		h.cities[1].Wallet.Food-food != terms.LevyGain || h.cities[1].Wallet.Wood-wood != terms.LevyGain ||
+		terms.Morale-view.Morale != terms.LevyMoraleLoss {
 		t.Fatalf("levy: %+v %v", view, err)
 	}
 	if _, err = h.ApplyCivicDecree(ctx, 1, DecreeRename, 0, "  "); err != ErrCivicInvalid {

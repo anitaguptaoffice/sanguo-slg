@@ -54,7 +54,8 @@ describe.each([false, true])("hero panel CSS contracts, narrow=%s", narrow => {
       expect(style.maxHeight).toBe("none");
       expect(style.overflow).toBe("visible");
     }
-    expect(!!(recruit.compareDocumentPosition(roster) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true);
+    expect(!!(roster.compareDocumentPosition(recruit) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true);
+    expect(!!(recruit.compareDocumentPosition(capture) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true);
   });
 
   it("keeps expanded capture bodies in normal flow inside the scroll region", () => {

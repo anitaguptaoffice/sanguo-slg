@@ -1,4 +1,4 @@
-import type { HeroAttributes, HeroDetail } from "@/net/heroMailState";
+import { parseHeroAttributes, type HeroAttributes, type HeroDetail } from "@/net/heroMailState";
 import { formatPanelGatewayErrorFromUnknown } from "@/net/contentFormValidation";
 import { HERO_STATUS_IDLE, formatHeroStatusLabel, isHeroSelectableForMarch } from "@/net/marchHeroPick";
 import {
@@ -39,23 +39,13 @@ function numField(v: unknown): number | undefined {
 /** 将 hero.v1.AddHeroPointResponse / ClearHeroPointResponse 规范为客户端字段。 */
 export function parseHeroPointResponse(raw: unknown): HeroPointResult {
   const r = (raw ?? {}) as Record<string, unknown>;
-  const attrsRaw = r.attributes as Record<string, unknown> | null | undefined;
-  const attributes =
-    attrsRaw && typeof attrsRaw === "object"
-      ? {
-          force: numField(attrsRaw.force),
-          intel: numField(attrsRaw.intel),
-          politics: numField(attrsRaw.politics),
-          command: numField(attrsRaw.command),
-        }
-      : undefined;
   return {
     hero_id: numField(r.hero_id) ?? 0,
     potential_remaining: numField(r.potential_remaining) ?? 0,
     force_add: numField(r.force_add) ?? 0,
     intel_add: numField(r.intel_add) ?? 0,
     politics_add: numField(r.politics_add) ?? 0,
-    attributes,
+    attributes: parseHeroAttributes(r.attributes),
   };
 }
 

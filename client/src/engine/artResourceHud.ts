@@ -22,6 +22,10 @@ export const CLIENT_032_WIRED_ASSET_IDS = [
   "ui.panel.default.v1",
 ] as const;
 
+const RESOURCE_NAMES = {
+  food: "粮草", wood: "木材", iron: "铁锭", stone: "石料", gold: "黄金",
+} satisfies Record<keyof ResourceWallet, string>;
+
 /** Single source of truth for top-bar resource icons/amounts (DOM `#hud`; not duplicated on canvas). */
 export function appendHudResourceStrip(
   hud: HTMLElement,
@@ -33,7 +37,6 @@ export function appendHudResourceStrip(
   group.className = "hud-group hud-resource-strip";
   group.dataset.role = "hud-resources";
 
-  const labels = { food: "粮草", wood: "木材", iron: "铁锭", stone: "石料", gold: "黄金" };
   for (const { key } of WALLET_RESOURCE_KEYS) {
     const item = document.createElement("span");
     item.className = "hud-resource-item";
@@ -51,7 +54,7 @@ export function appendHudResourceStrip(
     }
     const label = document.createElement("span");
     label.className = "hud-resource-label";
-    label.textContent = labels[key];
+    label.textContent = RESOURCE_NAMES[key];
     const amt = document.createElement("span");
     amt.className = "hud-resource-amount";
     amt.textContent = formatResourceAmount(wallet?.[key]);
@@ -83,7 +86,29 @@ export function wireHudResourceSweep(
     sweep.dataset.role = "hud-resource-sweep";
     strip.appendChild(sweep);
   }
-  sweep.textContent = line;
+  sweep.setAttribute("aria-hidden", "true");
+  const caption = document.createElement("span");
+  caption.className = "hud-resource-caption";
+  caption.textContent = "资源储备";
+  const rows = WALLET_RESOURCE_KEYS.map(({ key }) => {
+    const row = document.createElement("span");
+    row.className = "hud-resource-breakdown-row";
+    row.dataset.resourceBreakdown = key;
+    const label = document.createElement("span");
+    label.textContent = RESOURCE_NAMES[key];
+    const amount = document.createElement("strong");
+    amount.textContent = formatResourceAmount(wallet?.[key]);
+    row.append(label, amount);
+    const rate = productionRates?.[key];
+    if (rate !== undefined && Number.isFinite(rate)) {
+      const income = document.createElement("span");
+      income.className = "hud-resource-income";
+      income.textContent = `${rate > 0 ? "+" : ""}${formatResourceAmount(rate)} / 小时`;
+      row.appendChild(income);
+    }
+    return row;
+  });
+  sweep.replaceChildren(caption, ...rows);
 
   if (strip.dataset.sweepWired === "1") return;
   strip.dataset.sweepWired = "1";

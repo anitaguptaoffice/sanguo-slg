@@ -2,6 +2,7 @@ import { mergeCityResourceWallet } from "@/net/cityResourceWallet";
 import { positivePlayerLevel } from "./tutorialPlayerLevel";
 import { garrisonPatch } from "@/net/garrisonState";
 import { parseCurrentRecruitQueue, type CurrentRecruitQueue } from "@/net/currentRecruitQueue";
+import { parseMarchPlanning, type MarchPlanning } from "@/net/marchFormSummary";
 import type { CityStateSnapshot } from "./cityStateFetch";
 import { ErrorCode } from "@/net/loadProto";
 import type { GatewayPort } from "@/net/GatewayClient";
@@ -25,6 +26,7 @@ export type CityBuilding = {
   building_cfg_id?: number;
   level?: number;
   upgrade_finish_at_ms?: number;
+  upgrade_started_at_ms?: number;
 };
 
 export type PlayerProfile = {
@@ -47,7 +49,7 @@ export type MainCitySession = {
   serverId: number;
   player: PlayerProfile;
   wallet: ResourceWallet;
-  /** GetCityState.production_rates（粮/木/铁/石 每小时净产出，只读）。 */
+  /** GetCityState.production_rates（粮/木/铁/石 每小时产量，只读）。 */
   productionRates?: ResourceWallet;
   cityId: number;
   cityName: string;
@@ -58,6 +60,7 @@ export type MainCitySession = {
   cityTroops: CityTroopStack[];
   garrisonStatus?: "unknown" | "stale" | "ready";
   currentRecruitQueue?: CurrentRecruitQueue | null;
+  marchPlanning?: MarchPlanning;
   bag: BagStack[];
 };
 
@@ -153,6 +156,7 @@ export async function bootstrapMainCity(
     ...garrisonPatch({ cityTroops: [], garrisonStatus: "unknown" }, state.garrison),
     ...(gateway.preparedRecruit === true
       ? { currentRecruitQueue: parseCurrentRecruitQueue(state.recruit_queue) } : {}),
+    marchPlanning: parseMarchPlanning(state.march_planning),
     bag: [],
   };
 }

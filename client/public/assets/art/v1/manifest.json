@@ -5,6 +5,26 @@
   "base_url": "/assets/art/v1/",
   "assets": [
     {
+      "id": "mc.bg.starter_courtyard.v1",
+      "kind": "background",
+      "display_size": { "w": 1672, "h": 941 },
+      "anchor": { "x": 0, "y": 0 },
+      "anchor_unit": "pixels",
+      "variants": [
+        { "scale": 1, "path": "textures/1x/maincity/starter-courtyard.webp" }
+      ]
+    },
+    {
+      "id": "mc.bg.outer_fields.v1",
+      "kind": "background",
+      "display_size": { "w": 1672, "h": 941 },
+      "anchor": { "x": 0, "y": 0 },
+      "anchor_unit": "pixels",
+      "variants": [
+        { "scale": 1, "path": "textures/1x/maincity/outer-fields.webp" }
+      ]
+    },
+    {
       "id": "mc.bg.courtyard.v1",
       "kind": "background",
       "display_size": { "w": 1600, "h": 788 },

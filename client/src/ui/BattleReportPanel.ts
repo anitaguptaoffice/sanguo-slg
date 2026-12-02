@@ -37,7 +37,7 @@ import {
   computeOutcomeStreak,
   formatBattleReportOutcomeStreakLabel,
 } from "@/net/battleReportOutcomeStreak";
-import { buildBattleReportTroopScan } from "@/net/battleReportDetailSummary";
+import { buildBattleReportReadout, buildBattleReportTroopScan, type BattleReportMarch } from "@/net/battleReportDetailSummary";
 import {
   formatBattleReportSideSummary,
   resolveBattleReportHeroDeepLink,
@@ -55,17 +55,16 @@ import {
   battleReportOutcomeChipLabel,
   countBattleReportsByOutcome,
   filterBattleReportsByTimeWindow,
-  formatBattleReportContext,
   formatBattleReportDetail,
   formatBattleReportFoeWithoutCoord,
-  BATTLE_REPORT_OUTCOME_BAND_CLASS,
   BATTLE_REPORT_ROUND_SUMMARY_STRIP_CLASS,
   formatBattleReportCoordinateTag,
   formatBattleReportListStreakLine,
-  formatBattleReportOutcomeHeadline,
   formatBattleReportRoundSummaryStrip,
   formatReportCoord,
   formatTimeMs,
+  MARCH_PHASE_RETURNED,
+  type MarchSummary,
   type BattleReportDetailView,
   type BattleReportOutcomeFilter,
   type BattleReportSummary,
@@ -159,6 +158,7 @@ export type BattleReportPanelOptions = {
   onBattleReportReadonlyHint?: (message: string) => void;
   /** 列表行「复盘格点」：打开世界格点信息卡（CLIENT-109 / CLIENT-108）。 */
   onOpenReplayWorldTile?: (summary: BattleReportSummary) => void;
+  onOpenBattlefield?: (summary: BattleReportSummary, march?: BattleReportMarch) => void;
   /** CLIENT-223：列表坐标标签 → 军情选中或小地图格点。 */
   onListIntelJump?: (summary: BattleReportSummary) => void;
   /** CLIENT-125：列表行九宫与胜负 badge（chip 由 MainCity `remountPanelFilterChips` 挂载）。 */
@@ -180,6 +180,7 @@ export class BattleReportPanel {
   private replayMount: BattleReportReplayMount | null = null;
   private detailView: BattleReportDetailView | undefined;
   private detailSummary: BattleReportSummary | undefined;
+  private detailMarch: BattleReportMarch | undefined;
   private detailResult = "";
   private roundsTableExpanded = false;
   private highlightedRound = 0;
@@ -336,6 +337,7 @@ export class BattleReportPanel {
     this.detailRounds = [];
     this.detailView = undefined;
     this.detailSummary = undefined;
+    this.detailMarch = undefined;
     this.detailResult = "";
     this.roundsTableExpanded = false;
     this.highlightedRound = 0;
@@ -358,11 +360,13 @@ export class BattleReportPanel {
     const el = document.createElement("div");
     el.className = "content-panel product-chrome-panel hidden battle-report-panel";
     el.dataset.centerPanel = "battle-report";
+    el.dataset.reportView = "list";
     el.tabIndex = -1;
     el.innerHTML = `
       <div class="product-panel-header">
         <h3>战报</h3>
         <div class="product-panel-header-actions">
+          <button type="button" class="product-btn-ghost battle-report-back" data-action="back-to-report-list">返回列表</button>
           <button type="button" class="product-btn-ghost" data-action="refresh-reports">刷新</button>
           <button type="button" class="product-panel-close" data-action="close-panel" aria-label="关闭战报">×</button>
         </div>
@@ -389,10 +393,14 @@ export class BattleReportPanel {
       <button type="button" data-action="retry-list" data-role="retry-list" hidden>重试加载列表</button>
       <p class="report-panel-status" data-role="report-list-status"></p>
       <div class="panel-scroll-body" data-role="battle-report-scroll">
-        <ul class="battle-report-list" data-role="report-list"></ul>
-        <p class="report-panel-status" data-role="report-detail-status"></p>
-        <button type="button" data-action="retry-detail" data-role="retry-detail" hidden>重试加载详情</button>
-        <div class="report-detail" data-role="report-detail"></div>
+        <div class="battle-report-layout">
+          <ul class="battle-report-list" data-role="report-list"></ul>
+          <div class="battle-report-main">
+            <p class="report-panel-status" data-role="report-detail-status"></p>
+            <button type="button" data-action="retry-detail" data-role="retry-detail" hidden>重试加载详情</button>
+            <div class="report-detail" data-role="report-detail"></div>
+          </div>
+        </div>
       </div>
     `;
     return el;
@@ -647,11 +655,110 @@ export class BattleReportPanel {
     this.renderDetail();
   }
 
+  private renderOutcome(parent: HTMLElement): void {
+    const summary = this.detailSummary;
+    const outcome = buildBattleReportReadout(summary, this.detailView, this.detailMarch,
+      this.panelOpts?.getBattleReportLinkContext?.().viewerPlayerId);
+    const root = document.createElement("section");
+    root.className = "battle-result";
+    root.dataset.role = "battle-outcome";
+    root.dataset.tone = outcome.tone;
+    root.setAttribute("aria-labelledby", "battle-result-title");
+    root.innerHTML = `
+      <div class="battle-result-header">
+        <div><h4 id="battle-result-title" data-role="battle-result-title"></h4><p data-role="battle-result-site"></p></div>
+      </div>
+      <div class="battle-result-armies" data-role="battle-result-armies"></div>
+      <div class="battle-result-spoils" data-role="battle-result-spoils">
+        <div class="battle-result-spoils-heading"><h5></h5><span data-role="battle-occupation" hidden></span></div>
+        <ul data-role="battle-rewards"></ul>
+        <p data-role="battle-return-status" role="status" hidden></p>
+      </div>`;
+    const location = summary && parseBattleReportLocation(summary);
+    root.querySelector('[data-role="battle-result-title"]')!.textContent = outcome.headline;
+    const site = [this.detailView?.target_name?.trim(), location && `(${location.x}, ${location.y})`,
+      summary?.created_at_ms && formatTimeMs(summary.created_at_ms)].filter(Boolean).join(" · ");
+    const siteLabel = root.querySelector('[data-role="battle-result-site"]')!;
+    siteLabel.textContent = site || "战斗记录";
+    if (location && this.panelOpts?.onOpenBattlefield) {
+      const map = document.createElement("button");
+      map.type = "button";
+      map.dataset.action = "open-battlefield";
+      map.textContent = "查看战场格";
+      root.querySelector(".battle-result-header")!.append(map);
+    }
+
+    const format = (count: number | null) => count === null ? "—" : count.toLocaleString("zh-CN");
+    for (const side of outcome.sides) {
+      const army = document.createElement("section");
+      army.dataset.side = side.side;
+      army.dataset.role = "battle-result-side";
+      army.innerHTML = '<h5></h5><p></p><dl><div><dt>损失</dt><dd data-role="battle-losses"></dd></div>' +
+        '<div><dt>幸存</dt><dd data-role="battle-survivors"></dd></div></dl>';
+      army.querySelector("h5")!.textContent = side.role === side.name ? side.role : `${side.role} · ${side.name}`;
+      const hero = army.querySelector("p")!;
+      hero.textContent = side.hero ?? "";
+      hero.hidden = !side.hero;
+      army.querySelector('[data-role="battle-losses"]')!.textContent = format(side.losses);
+      army.querySelector('[data-role="battle-survivors"]')!.textContent = format(side.survivors);
+      if (side.losses !== null && side.survivors !== null && side.losses + side.survivors > 0) {
+        const meter = document.createElement("progress");
+        meter.max = side.losses + side.survivors;
+        meter.value = side.survivors;
+        meter.setAttribute("aria-label", `${side.role}幸存兵力比例`);
+        army.append(meter);
+      }
+      root.querySelector('[data-role="battle-result-armies"]')!.append(army);
+    }
+
+    const rewards = root.querySelector('[data-role="battle-rewards"]')!;
+    root.querySelector(".battle-result-spoils h5")!.textContent = outcome.viewerSide === "defender" ? "攻方战利品" : "战利品";
+    for (const entry of outcome.rewards) {
+      const item = document.createElement("li");
+      const label = document.createElement("span");
+      label.textContent = entry.label;
+      const amount = document.createElement("strong");
+      amount.textContent = `+${format(entry.amount)}`;
+      item.append(label, amount);
+      rewards.append(item);
+    }
+    if (!outcome.rewards.length) {
+      const empty = document.createElement("li");
+      empty.textContent = "无战利品";
+      rewards.append(empty);
+    }
+    const occupation = root.querySelector<HTMLElement>('[data-role="battle-occupation"]')!;
+    occupation.hidden = !outcome.occupation;
+    occupation.dataset.occupied = String(outcome.occupation === "已占领");
+    occupation.textContent = outcome.occupation ?? "";
+    this.renderReturnStatus(root, outcome.returnLabel);
+    parent.append(root);
+  }
+
+  private renderReturnStatus(root: ParentNode, label: string): void {
+    const status = root.querySelector<HTMLElement>('[data-role="battle-return-status"]');
+    if (!status) return;
+    status.textContent = label;
+    status.hidden = !label;
+    status.dataset.state = this.detailMarch?.return_state ?? "";
+  }
+
+  syncReturnedMarches(marches: readonly MarchSummary[]): void {
+    const march = this.detailMarch;
+    if (this.reportsActor && !this.reportsActor()) return;
+    if (march?.return_state !== "returning" || !march.march_id ||
+        !marches.some(row => row.march_id === march.march_id && row.phase === MARCH_PHASE_RETURNED)) return;
+    this.detailMarch = { ...march, return_state: "returned" };
+    const outcome = buildBattleReportReadout(this.detailSummary, this.detailView, this.detailMarch, undefined);
+    this.renderReturnStatus(this.panel, outcome.returnLabel);
+  }
+
   private renderDetail(): void {
     const detailEl = this.panel.querySelector<HTMLElement>('[data-role="report-detail"]');
     const detailStatus = this.panel.querySelector('[data-role="report-detail-status"]');
     const retryDetail = this.panel.querySelector('[data-role="retry-detail"]');
     if (!detailEl) return;
+    this.panel.dataset.reportView = this.selectedReportId ? "detail" : "list";
 
     if (detailStatus) {
       if (this.detailLoading) {
@@ -682,22 +789,19 @@ export class BattleReportPanel {
     detailEl.tabIndex = 0;
 
     const summary = this.detailSummary;
-    if (summary) {
-      const outcomeBand = document.createElement("div");
-      outcomeBand.className = `${BATTLE_REPORT_OUTCOME_BAND_CLASS} ${battleReportOutcomeChipClass(summary.outcome)}`;
-      outcomeBand.setAttribute("aria-label", "战报胜负结果");
-      outcomeBand.textContent = formatBattleReportOutcomeHeadline(summary);
-      detailEl.appendChild(outcomeBand);
+    this.renderOutcome(detailEl);
+    if (this.detailRounds?.length) {
+      const replay = document.createElement("div");
+      detailEl.append(replay);
+      this.replayMount = mountBattleReportReplayStage(replay, this.detailRounds);
     }
 
-    const contextText = formatBattleReportContext(this.detailView);
-    if (contextText) {
-      const context = document.createElement("div");
-      context.className = "battle-report-detail-context";
-      context.setAttribute("aria-label", "战报目标、主将与战利品");
-      context.textContent = contextText;
-      detailEl.appendChild(context);
-    }
+    const details = document.createElement("details");
+    details.className = "battle-result-details";
+    const toggle = document.createElement("summary");
+    toggle.textContent = "战斗明细与逐回合记录";
+    details.open = this.highlightedRound > 0 || this.roundsTableExpanded;
+    details.append(toggle);
 
     const roundSummaryText = formatBattleReportRoundSummaryStrip(this.detailView);
     if (roundSummaryText) {
@@ -719,7 +823,7 @@ export class BattleReportPanel {
         intelLink.textContent = "查看军情行军";
         roundStrip.appendChild(intelLink);
       }
-      detailEl.appendChild(roundStrip);
+      details.appendChild(roundStrip);
     }
 
     const orderedIds = battleReportIdsInListOrder(this.visibleReports());
@@ -780,7 +884,7 @@ export class BattleReportPanel {
       linkRow.appendChild(defHeroBtn);
       linkRow.appendChild(rankBtn);
       sideBar.appendChild(linkRow);
-      detailEl.appendChild(sideBar);
+      details.appendChild(sideBar);
     }
     if (summary) {
       const location = parseBattleReportLocation(summary);
@@ -813,7 +917,7 @@ export class BattleReportPanel {
         intelBtn.classList.toggle("hidden", !offerIntel);
         locationArea.appendChild(intelBtn);
       }
-      detailEl.appendChild(locationArea);
+      details.appendChild(locationArea);
 
       const head = document.createElement("div");
       head.className = "battle-report-detail-head";
@@ -825,7 +929,7 @@ export class BattleReportPanel {
           ? `守方守将：${defenderHero.name} Lv${defenderHero.level ?? 1}`
           : formatBattleReportFoeWithoutCoord(summary);
       head.appendChild(foe);
-      detailEl.appendChild(head);
+      details.appendChild(head);
 
       const troopScan = buildBattleReportTroopScan(summary, this.detailView);
       const summaryBlock = document.createElement("div");
@@ -833,7 +937,8 @@ export class BattleReportPanel {
       summaryBlock.setAttribute("aria-label", "交战摘要");
       const troopTable = document.createElement("table");
       troopTable.className = "battle-report-troop-scan";
-      troopTable.innerHTML = '<thead><tr><th scope="col">阵营</th><th scope="col">兵力</th></tr></thead>';
+      const hasOpening = this.detailView?.rounds?.[0];
+      troopTable.innerHTML = `<thead><tr><th scope="col">阵营</th><th scope="col">${hasOpening ? "首回合结束兵力" : "战斗结束兵力"}</th></tr></thead>`;
       const troops = troopTable.createTBody();
       for (const [side, count] of [[troopScan.attackerLabel, troopScan.attackerTroops], [troopScan.defenderLabel, troopScan.defenderTroops]]) {
         const row = troops.insertRow();
@@ -847,16 +952,12 @@ export class BattleReportPanel {
         roundHint.textContent = troopScan.openingRoundLine;
         summaryBlock.appendChild(roundHint);
       }
-      detailEl.appendChild(summaryBlock);
-    }
-
-    if (this.detailRounds?.length) {
-      this.replayMount = mountBattleReportReplayStage(detailEl, this.detailRounds ?? []);
+      details.appendChild(summaryBlock);
     }
 
     const pre = document.createElement("pre");
     pre.textContent = this.detailText;
-    detailEl.appendChild(pre);
+    details.appendChild(pre);
 
     const roundRows = buildBattleRoundTableRows(this.detailRounds);
     if (roundRows.length > 0) {
@@ -891,7 +992,7 @@ export class BattleReportPanel {
         }
         jumpBar.appendChild(chips);
       }
-      detailEl.appendChild(jumpBar);
+      details.appendChild(jumpBar);
 
       const wrap = document.createElement("div");
       wrap.className = "report-rounds-table-wrap";
@@ -948,8 +1049,10 @@ export class BattleReportPanel {
         wrap.appendChild(expandBtn);
       }
 
-      detailEl.appendChild(wrap);
+      details.appendChild(wrap);
     }
+
+    detailEl.append(details);
 
     const mailLink = resolveBattleReportMailLink(
       this.detailSummary,
@@ -1128,6 +1231,7 @@ export class BattleReportPanel {
     this.detailRounds = [];
     this.detailView = undefined;
     this.detailSummary = undefined;
+    this.detailMarch = undefined;
     this.detailResult = "";
     this.roundsTableExpanded = false;
     this.highlightedRound = 0;
@@ -1139,12 +1243,14 @@ export class BattleReportPanel {
         report?: {
           summary?: BattleReportSummary;
           detail?: BattleReportDetailView;
+          march?: BattleReportMarch;
         };
       };
       if (!current()) return;
       this.detailSummary = res.report?.summary;
       this.detailResult = res.report?.detail?.result ?? "";
       this.detailView = res.report?.detail;
+      this.detailMarch = res.report?.march;
       this.detailText = formatBattleReportDetail(
         reportId,
         res.report?.summary,
@@ -1171,6 +1277,7 @@ export class BattleReportPanel {
       this.detailRounds = [];
       this.detailView = undefined;
       this.detailSummary = undefined;
+      this.detailMarch = undefined;
       this.detailResult = "";
       this.onStatus(this.detailError);
     }
@@ -1180,6 +1287,9 @@ export class BattleReportPanel {
     if (this.focusDetailNavAfterRender) {
       this.focusDetailNavAfterRender = false;
       this.focusDetailNavBar();
+    } else if (window.matchMedia?.("(max-width: 740px)").matches) {
+      resetCenterPanelViewportScroll(this.panel);
+      this.panel.querySelector<HTMLElement>('[data-role="report-detail"]')?.focus({ preventScroll: true });
     }
   }
 
@@ -1265,7 +1375,17 @@ export class BattleReportPanel {
     const btn = (ev.target as HTMLElement).closest("button");
     if (!btn) return;
     const action = btn.getAttribute("data-action");
-    if (action === "refresh-reports") void this.refreshList();
+    if (action === "back-to-report-list") {
+      this.clearGridReportDetail();
+      this.renderList();
+      resetCenterPanelViewportScroll(this.panel);
+      this.panel.querySelector<HTMLElement>('[data-action="refresh-reports"]')?.focus();
+    } else if (action === "open-battlefield" && this.detailSummary) {
+      this.panelOpts?.onOpenBattlefield?.(this.detailSummary, this.detailMarch);
+    } else if (action === "refresh-reports") {
+      if (this.selectedReportId) void this.openReport(this.selectedReportId, { preserveRoundNav: true });
+      void this.refreshList();
+    }
     else if (action === "load-more-reports") void this.loadMoreReports();
     else if (action === "retry-list") void this.refreshList();
     else if (action === "retry-detail" && this.selectedReportId) {

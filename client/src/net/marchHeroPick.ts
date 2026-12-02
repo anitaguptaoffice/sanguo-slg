@@ -1,4 +1,4 @@
-import { formatHeroLine, heroTemplateLabel, type HeroSummary } from "@/net/heroMailState";
+import { heroTemplateLabel, type HeroSummary } from "@/net/heroMailState";
 
 /** 与 internal/hero/types.go Status* 对齐。 */
 export const HERO_STATUS_IDLE = 1;
@@ -53,8 +53,9 @@ export function collectMarchBusyHeroIdsFromStatus(heroes: MarchHeroRow[]): Set<n
   return busy;
 }
 
-export function formatMarchHeroOptionLabel(hero: MarchHeroRow, selectable: boolean): string {
-  const base = formatHeroLine(hero);
+export function formatMarchHeroOptionLabel(hero: MarchHeroRow, selectable: boolean, compact = false): string {
+  const name = hero.template_name?.trim() || heroTemplateLabel(hero.template_cfg_id);
+  const base = `${name} · ${hero.level ?? 1} 级${compact ? "" : ` · 忠诚 ${hero.loyalty ?? 0}`}`;
   const status = hero.status ?? 0;
   if (selectable && (status === 0 || status === HERO_STATUS_IDLE)) return base;
   return `${base} · ${formatHeroStatusLabel(status)}`;
@@ -69,6 +70,7 @@ export type MarchHeroSelectOption = {
 export function buildMarchHeroSelectOptions(
   heroes: MarchHeroRow[],
   localBusyHeroIds?: ReadonlySet<number>,
+  compact = false,
 ): MarchHeroSelectOption[] {
   const rows = mapListPlayerHeroesForMarch(heroes);
   return rows.map((h) => {
@@ -76,7 +78,7 @@ export function buildMarchHeroSelectOptions(
     const selectable = isHeroSelectableForMarch(h, localBusyHeroIds);
     return {
       heroId,
-      label: formatMarchHeroOptionLabel(h, selectable),
+      label: formatMarchHeroOptionLabel(h, selectable, compact),
       selectable,
     };
   });
@@ -112,7 +114,7 @@ export function validateMarchHeroSelection(
     return { ok: false, message: "将领不存在或不属于您" };
   }
   if (!isHeroSelectableForMarch(hero, input.localBusyHeroIds)) {
-    const name = heroTemplateLabel(hero.template_cfg_id);
+    const name = hero.template_name?.trim() || heroTemplateLabel(hero.template_cfg_id);
     const statusLabel = formatHeroStatusLabel(hero.status);
     return { ok: false, message: `将领 ${name} 当前为「${statusLabel}」，仅空闲将领可出征` };
   }
@@ -132,6 +134,8 @@ export function syncMarchHeroSelect(
   formRoot: ParentNode | null | undefined,
   heroes: MarchHeroRow[],
   localBusyHeroIds?: ReadonlySet<number>,
+  preferredHeroId?: number,
+  keepUnavailablePreference = false,
 ): void {
   const select = formRoot?.querySelector(
     `[data-field="${MARCH_HERO_SELECT_FIELD}"]`,
@@ -139,7 +143,7 @@ export function syncMarchHeroSelect(
   if (!select) return;
 
   const previous = select.value;
-  const options = buildMarchHeroSelectOptions(heroes, localBusyHeroIds);
+  const options = buildMarchHeroSelectOptions(heroes, localBusyHeroIds, !!select.closest('[data-role="march-order"]'));
 
   select.replaceChildren();
   const placeholder = document.createElement("option");
@@ -157,14 +161,15 @@ export function syncMarchHeroSelect(
     select.appendChild(el);
   }
 
-  const stillValid =
-    previous !== "" && options.some((o) => o.selectable && String(o.heroId) === previous);
-  if (stillValid) {
-    select.value = previous;
-  } else {
-    const firstIdle = options.find((o) => o.selectable);
-    select.value = firstIdle ? String(firstIdle.heroId) : "";
+  const preferred = options.find(o => o.heroId === preferredHeroId && (o.selectable || keepUnavailablePreference));
+  if (keepUnavailablePreference && preferredHeroId && !preferred) {
+    select.value = "";
+    return;
   }
+  const selected = preferred
+    ?? options.find(o => o.selectable && String(o.heroId) === previous)
+    ?? options.find(o => o.selectable);
+  select.value = selected ? String(selected.heroId) : "";
 }
 
 /** 将网关英文 hero 相关报错转为可读中文（CLIENT-067 march 域）。 */
@@ -173,6 +178,8 @@ export function normalizeMarchHeroGatewayMessage(msg: string): string {
   if (!lower) return msg;
   if (lower.includes("hero_id required")) return "请选择带队将领";
   if (lower.includes("hero not found")) return "将领不存在或不属于您";
+  if (lower.includes("troop count exceeds the hero command cap")) return "出征人数超过这位将领的领兵上限";
+  if (lower.includes("no free march slot")) return "出征队列已满，待部队归队或升级官府后再试";
   if (lower.includes("not idle") || lower.includes("hero is not idle")) {
     return "将领当前非空闲，无法出征";
   }

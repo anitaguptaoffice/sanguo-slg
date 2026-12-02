@@ -1,4 +1,5 @@
 import type { HeroSummary } from "@/net/heroMailState";
+import { isHeroSelectableForMarch } from "@/net/marchHeroPick";
 
 /** sessionStorage：将领列表筛选（CLIENT-151，仅客户端）。 */
 export const HERO_LIST_FILTER_SESSION_KEY = "hero-list-filter-v1";
@@ -15,7 +16,7 @@ export const DEFAULT_HERO_LIST_FILTER: HeroListFilter = "all";
 export const DEFAULT_HERO_LIST_SORT: HeroListSort = "level_desc";
 
 /**
- * 列表 RPC 无行军占用字段时的「可出征」等价口径：忠诚不低于该阈值。
+ * Minimum loyalty for the roster's deployable filter.
  * 详情 `loyalty_min` 更高时以详情为准（见 {@link heroMatchesDeployableFilter}）。
  */
 export const HERO_LIST_DEPLOYABLE_MIN_LOYALTY = 30;
@@ -125,24 +126,23 @@ export function heroListSortLabel(sort: HeroListSort): string {
   }
 }
 
-function deployableMinLoyalty(
+export function heroMeetsDeployableLoyalty(
   hero: HeroSummary,
   ctx?: HeroListFilterContext,
-): number {
+): boolean {
   const id = hero.hero_id ?? 0;
   const fromDetail = id > 0 ? ctx?.detailLoyaltyMinByHeroId?.get(id) : undefined;
-  if (fromDetail != null && Number.isFinite(fromDetail)) {
-    return Math.max(HERO_LIST_DEPLOYABLE_MIN_LOYALTY, fromDetail);
-  }
-  return HERO_LIST_DEPLOYABLE_MIN_LOYALTY;
+  const minimum = fromDetail != null && Number.isFinite(fromDetail)
+    ? Math.max(HERO_LIST_DEPLOYABLE_MIN_LOYALTY, fromDetail)
+    : HERO_LIST_DEPLOYABLE_MIN_LOYALTY;
+  return (hero.loyalty ?? 0) >= minimum;
 }
 
 export function heroMatchesDeployableFilter(
   hero: HeroSummary,
   ctx?: HeroListFilterContext,
 ): boolean {
-  const loyalty = hero.loyalty ?? 0;
-  return loyalty >= deployableMinLoyalty(hero, ctx);
+  return isHeroSelectableForMarch(hero) && heroMeetsDeployableLoyalty(hero, ctx);
 }
 
 export function filterHeroListRows(

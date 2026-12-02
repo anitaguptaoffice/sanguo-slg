@@ -94,8 +94,9 @@ const MARCH_PHASE_CHIP_CLASS: Record<number, string> = {
 
 const MARCH_PURPOSE_LABEL: Record<number, string> = {
   1: "攻击",
-  2: "增援",
-  3: "采集",
+  2: "侦察",
+  3: "掠夺",
+  4: "占领",
 };
 
 /** 行军列表面板打开时的默认轮询间隔（毫秒）。 */

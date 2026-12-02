@@ -11,6 +11,10 @@ message PlayerHeroSummary {
   int32 template_cfg_id = 2;
   int32 level = 3;
   int32 loyalty = 4;
+  int32 status = 5;
+  bool is_monarch = 6;
+  string template_name = 7;
+  HeroAttributes attributes = 8;
 }
 
 message ListPlayerHeroesRequest {
@@ -34,6 +38,7 @@ message HeroAttributes {
   int32 intel = 2;
   int32 politics = 3;
   int32 command = 4;
+  HeroFieldBonuses field_bonuses = 5;
 }
 
 message GetHeroDetailResponse {
@@ -421,18 +426,6 @@ message LionizeHeroResponse {
   string display_name = 8;
 }
 
-// route: hero.v1.RestHero
-message RestHeroRequest {
-  int32 server_id = 1;
-  int64 hero_id = 2;
-}
-
-message RestHeroResponse {
-  int64 hero_id = 1;
-  int32 march_force = 2;
-  int32 march_force_max = 3;
-}
-
 // route: hero.v1.BeginHeroExpr
 message BeginHeroExprRequest {
   int32 server_id = 1;
@@ -483,4 +476,80 @@ message FasterHeroExprResponse {
   int32 status = 2;
   int64 exp_gained = 3;
   int64 exp = 4;
+}
+
+// route: hero.v1.RestHero
+message RestHeroRequest {
+  int32 server_id = 1;
+  int64 hero_id = 2;
+}
+
+message RestHeroResponse {
+  int64 hero_id = 1;
+  int32 march_force = 2;
+  int32 march_force_max = 3;
+}
+
+message EquipmentView {
+  int64 equipment_id = 1;
+  int32 cfg_id = 2;
+  int32 slot_type = 3;
+  int32 tier = 4;
+  string name = 5;
+  int32 enhance_level = 6;
+  int32 max_enhance = 7;
+  repeated int32 gems = 8;
+  HeroAttributes attrs = 9;
+  int32 speed_pct = 10;
+  bool equipped = 11;
+  int64 hero_id = 12;
+}
+
+// route: hero.v1.GetHeroEquipment
+message GetHeroEquipmentRequest {
+  int32 server_id = 1;
+  int64 hero_id = 2;
+  int64 city_id = 3;
+}
+message GetHeroEquipmentResponse {
+  repeated EquipmentView equipped = 1;
+  repeated EquipmentView inventory = 2;
+  int32 blacksmith_level = 3;
+  int32 stable_level = 4;
+}
+
+// route: hero.v1.ForgeEquipment
+message ForgeEquipmentRequest {
+  int32 server_id = 1;
+  int64 city_id = 2;
+  int32 slot_type = 3;
+  int32 tier = 4;
+}
+message ForgeEquipmentResponse { EquipmentView equipment = 1; int64 gold = 2; }
+
+// route: hero.v1.EnhanceEquipment
+message EnhanceEquipmentRequest { int32 server_id = 1; int64 city_id = 2; int64 equipment_id = 3; }
+message EnhanceEquipmentResponse { EquipmentView equipment = 1; int64 gold = 2; }
+
+// route: hero.v1.SocketGem
+message SocketGemRequest { int32 server_id = 1; int64 city_id = 2; int64 equipment_id = 3; int32 gem_cfg_id = 4; }
+message SocketGemResponse { EquipmentView equipment = 1; int64 gold = 2; }
+
+// route: hero.v1.EquipItem
+message EquipItemRequest { int32 server_id = 1; int64 hero_id = 2; int64 city_id = 3; int64 equipment_id = 4; }
+message EquipItemResponse { repeated EquipmentView equipped = 1; }
+
+// route: hero.v1.UnequipItem
+message UnequipItemRequest { int32 server_id = 1; int64 hero_id = 2; int64 city_id = 3; int32 slot_type = 4; }
+message UnequipItemResponse { repeated EquipmentView equipped = 1; }
+
+// route: hero.v1.TrainMount
+message TrainMountRequest { int32 server_id = 1; int64 city_id = 2; int64 equipment_id = 3; }
+message TrainMountResponse { EquipmentView equipment = 1; int64 gold = 2; }
+
+// Effective lead stats and hero-only battle bonuses in basis points.
+message HeroFieldBonuses {
+  int32 command = 1;
+  int64 attack_bps = 2;
+  int64 defense_bps = 3;
 }

@@ -33,12 +33,38 @@ message CurrentRecruitJob {
   int32 status = 4;
   // Current work_queue finish in Unix milliseconds; estimated while waiting.
   int64 finish_at_ms = 5;
+  // Current work_queue start; changes when a waiting batch is promoted.
+  int64 start_at_ms = 6;
+}
+
+message CurrentRecruitRule {
+  int32 unit_cfg_id = 1;
+  sanguo.common.v1.ResourceWallet cost_per_unit = 2;
+  int64 seconds_per_unit = 3;
+  // Remaining capacity for this unit, before the wallet is considered.
+  int32 max_count = 4;
 }
 
 message CurrentRecruitQueue {
   // Oldest pending prefix, in ascending queue_id order.
   repeated CurrentRecruitJob jobs = 1;
   bool has_more = 2;
+  int64 server_now_ms = 3;
+  repeated CurrentRecruitRule rules = 4;
+}
+
+message MarchUnitSpeed {
+  int32 unit_cfg_id = 1;
+  int32 speed = 2;
+}
+
+message MarchPlanning {
+  // One-way travel seconds = ceil(grid distance * numerator / effective speed).
+  int32 travel_seconds_numerator = 1;
+  repeated MarchUnitSpeed units = 2;
+  int64 base_command_capacity = 3;
+  int32 troops_per_command = 4;
+  int32 hero_force_cost = 5;
 }
 
 message GetCityStateResponse {
@@ -49,4 +75,5 @@ message GetCityStateResponse {
   // Absent: unknown/unavailable. Present empty: authoritative zero ready troops.
   CityGarrisonSnapshot garrison = 4;
   CurrentRecruitQueue recruit_queue = 5;
+  MarchPlanning march_planning = 6;
 }

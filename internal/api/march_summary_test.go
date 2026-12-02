@@ -57,6 +57,7 @@ func TestMarchSummaryReturnDeadline(t *testing.T) {
 					Phase: phase.wire, DepartAtMs: depart.UnixMilli(), ArriveAtMs: arrive.UnixMilli(),
 					ReturnFinishAtMs: wantReturn,
 					Troops:           []*apicommon.CityTroopStack{{UnitCfgId: 1, Count: 3}, {UnitCfgId: 2, Count: 5}},
+					ReportId:         99,
 				}
 				got := marchSummaryProto(303, &order, stacks)
 				if !proto.Equal(got, want) {

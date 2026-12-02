@@ -53,6 +53,25 @@ describe("world map projection", () => {
     expect(radius.y).toBeGreaterThan(0);
   });
 
+  it("covers all four portrait corners even after a fractional pan", () => {
+    const portrait = { width: 390, height: 720 };
+    const panned = { centerX: 35.4, centerY: 22.1, zoom: 1 };
+    const bounds = visibleTileBounds(panned, portrait);
+    const radius = fetchRadius(panned, portrait);
+    expect(Number.isInteger(radius.x) && Number.isInteger(radius.y)).toBe(true);
+    for (const x of [0, portrait.width]) {
+      for (const y of [0, portrait.height]) {
+        const tile = tileAtScreen({ x, y }, panned, portrait);
+        expect(tile.x).toBeGreaterThanOrEqual(bounds.minX);
+        expect(tile.x).toBeLessThanOrEqual(bounds.maxX);
+        expect(tile.y).toBeGreaterThanOrEqual(bounds.minY);
+        expect(tile.y).toBeLessThanOrEqual(bounds.maxY);
+        expect(Math.abs(tile.x - Math.round(panned.centerX))).toBeLessThanOrEqual(radius.x);
+        expect(Math.abs(tile.y - Math.round(panned.centerY))).toBeLessThanOrEqual(radius.y);
+      }
+    }
+  });
+
   it("labels every terrain id", () => {
     expect(terrainLabel(1)).toBe("平地");
     expect(terrainLabel(7)).toBe("沼泽");

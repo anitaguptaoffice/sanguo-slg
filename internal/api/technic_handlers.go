@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"sort"
+	"time"
 
 	domesticv1 "github.com/anitaguptaoffice/sanguo-slg/internal/api/pb/sanguo/domestic/v1"
 	"github.com/anitaguptaoffice/sanguo-slg/internal/domestic"
@@ -19,10 +20,21 @@ func technicView(city *domestic.CityState, def domestic.TechnicDef) *domesticv1.
 	if level < def.MaxLevel {
 		row := def.Levels[level]
 		view.NextCost = walletProto(row.Cost)
-		view.NextTimeSec = row.TimeSec
+		view.NextTimeSec = int64((domestic.TechnicResearchDuration(city, row.TimeSec) + time.Second - 1) / time.Second)
 	}
 	view.CanResearch, view.Reason = domestic.TechnicAvailable(city, def)
 	return view
+}
+
+func researchJobView(job *domestic.ResearchJob) *domesticv1.ResearchJobView {
+	if job == nil {
+		return nil
+	}
+	out := &domesticv1.ResearchJobView{Tid: job.TID, Target: job.Target, FinishAtMs: job.FinishAt.UnixMilli()}
+	if !job.StartedAt.IsZero() {
+		out.StartedAtMs = job.StartedAt.UnixMilli()
+	}
+	return out
 }
 
 func (s *Server) handleListTechnics(ctx context.Context, pkt *commonv1.ClientPacket) (*commonv1.ServerPacket, error) {
@@ -48,9 +60,7 @@ func (s *Server) handleListTechnics(ctx context.Context, pkt *commonv1.ClientPac
 	for _, tid := range ids {
 		out.Technics = append(out.Technics, technicView(city, tree[tid]))
 	}
-	if job := city.ActiveResearch(); job != nil {
-		out.Job = &domesticv1.ResearchJobView{Tid: job.TID, Target: job.Target, FinishAtMs: job.FinishAt.UnixMilli()}
-	}
+	out.Job = researchJobView(city.ActiveResearch())
 	data, err := marshal(out)
 	if err != nil {
 		return nil, err
@@ -85,7 +95,7 @@ func (s *Server) handleStartTechnicResearch(ctx context.Context, pkt *commonv1.C
 	}
 	city = s.citySnapshot(req.GetCityId())
 	out := &domesticv1.StartTechnicResearchResponse{
-		Wallet: walletProto(res.Wallet), FinishAtMs: res.FinishAt.UnixMilli(),
+		Wallet: walletProto(res.Wallet), FinishAtMs: res.FinishAt.UnixMilli(), Job: researchJobView(&res.Job),
 	}
 	if def, ok := domestic.DefaultTechnicTree()[req.GetTid()]; ok && city != nil {
 		out.Technic = technicView(city, def)

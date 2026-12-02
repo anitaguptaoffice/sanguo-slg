@@ -2,10 +2,13 @@ import { readMarchListSnapshot } from "@/net/marchListSnapshot";
 import { productPanelHeaderHtml } from "@/ui/panelChromeHeader";
 import { beginMarchSnapshotRead } from "@/net/marchSnapshotRead";
 import { captureActor } from "@/net/actorContext";
+import { formatUpgradeDurationSec } from "@/net/previewUpgradeCost";
 import { captureCenterPanelIntent, openCenterPanel, toggleCenterPanel } from "@/ui/centerPanelForeground";
 import type { GatewayPort } from "@/net/GatewayClient";
 import { detectNewMarchArrivalReminders, type MarchArrivalReminder } from "@/net/marchArrival";
 import {
+  formatMarchCoordPair,
+  formatMarchPurpose,
   formatMarchListPrimaryLine,
   formatMarchRowRecentEtaBrief,
   MARCH_ROW_RECENT_ETA_ROLE,
@@ -84,6 +87,7 @@ import {
   resolveBattleReportIdForMarchReplay,
 } from "@/net/battleReportIntelReplayJump";
 import {
+  formatMarchForceSummary,
   formatMarchInfoCardPrimary,
   formatMarchInfoCardSecondary,
   MARCH_INFO_CARD_CLASS,
@@ -117,6 +121,8 @@ export type MarchListPanelOptions = {
   onRecallMarch?: (march: MarchSummary) => void;
   onSpeedupMarch?: (march: MarchSummary) => void;
   speedupItemAvailable?: () => boolean;
+  getMapMarchTiming?: (marchId: number) => { phase?: number; return_start_at_ms?: number; return_finish_at_ms?: number } | undefined;
+  onMapTrackingClosed?: () => void;
   /** CLIENT-156：军情新出征行 → 军事队列顶栏摘要互跳。 */
   onOpenMilitaryQueueBanner?: (marchId: number) => void;
   /** CLIENT-172：信息卡「查看目的格点」→ 世界面板焦点。 */
@@ -165,6 +171,9 @@ export class MarchListPanel {
   private highlightExpiryTimer: ReturnType<typeof setTimeout> | null = null;
   private pendingPhaseChangePulseIds: number[] = [];
   private readonly assets?: AssetLoader;
+  private mapTrackingCityId: number | undefined;
+  private readonly getMapMarchTiming: MarchListPanelOptions["getMapMarchTiming"];
+  private readonly onMapTrackingClosed: MarchListPanelOptions["onMapTrackingClosed"];
 
   constructor(
     private readonly mount: HTMLElement,
@@ -175,6 +184,8 @@ export class MarchListPanel {
   ) {
     this.pollIntervalMs = options?.pollIntervalMs ?? MARCH_LIST_POLL_MS;
     this.nowMs = options?.nowMs ?? (() => Date.now());
+    this.getMapMarchTiming = options?.getMapMarchTiming;
+    this.onMapTrackingClosed = options?.onMapTrackingClosed;
     this.onMarchesUpdated = options?.onMarchesUpdated;
     this.onSelectionChange = options?.onSelectionChange;
     this.getWorldSelectedGrid = options?.getWorldSelectedGrid;
@@ -354,14 +365,14 @@ export class MarchListPanel {
     };
   }
 
-  selectMarchById(marchId: number | null, opts?: { openPanel?: boolean }): void {
+  selectMarchById(marchId: number | null, opts?: { openPanel?: boolean; overMap?: boolean }): void {
     this.cancelIdReveal();
     if (!opts?.openPanel || marchId == null || !Number.isSafeInteger(marchId) || marchId <= 0) {
       this.setSelectedMarchId(marchId);
       return;
     }
     const opening = !this.isOpen();
-    if (opening) openCenterPanel(this.panel);
+    if (opening) openCenterPanel(this.panel, { keepPeers: opts.overMap });
     const pending = this.captureIdReveal(marchId);
     this.pendingIdReveal = pending;
     this.setSelectedMarchId(marchId, true);
@@ -373,13 +384,63 @@ export class MarchListPanel {
     }
   }
 
+  trackOnMap(marchId: number, cityId?: number): void {
+    const city = cityId || this.getCityId();
+    if (city !== this.listCityId()) this.clearTrackedCitySnapshot();
+    this.mapTrackingCityId = city;
+    this.panel.dataset.mapTracking = "true";
+    this.panel.querySelector(".product-panel-header h3")!.textContent = "部队追踪";
+    this.setTrackingFeedback("");
+    this.selectMarchById(marchId, { openPanel: true, overMap: true });
+    this.panel.querySelector<HTMLElement>('[data-action="close-panel"]')?.focus({ preventScroll: true });
+  }
+
+  closeMapTracking(): boolean {
+    if (!this.panel?.hasAttribute("data-map-tracking")) return false;
+    if (this.isOpen()) this.toggle();
+    else this.restoreMapTrackingMode();
+    return true;
+  }
+
+  private restoreMapTrackingMode(): void {
+    if (this.listCityId() !== this.getCityId()) this.clearTrackedCitySnapshot();
+    delete this.panel.dataset.mapTracking;
+    this.panel.querySelector(".product-panel-header h3")!.textContent = "行军";
+    this.mapTrackingCityId = undefined;
+    this.cancelIdReveal();
+    this.onMapTrackingClosed?.();
+  }
+
+  private battleReportId(march: MarchSummary): number | null {
+    if (this.panel.hasAttribute("data-map-tracking")) {
+      return march.report_id && march.report_id > 0 ? march.report_id : null;
+    }
+    return resolveBattleReportIdForMarchReplay(march, readBattleReportReplaySession());
+  }
+
+  setTrackingFeedback(message: string): void {
+    const status = this.panel?.querySelector('[data-role="map-tracking-feedback"]');
+    if (status) status.textContent = message;
+  }
+
+  refreshNow(): void {
+    if (this.isOpen()) void this.refreshList();
+  }
+
+  private listCityId = (): number | undefined => this.mapTrackingCityId ?? this.getCityId();
+
+  private clearTrackedCitySnapshot(): void {
+    this.marches = this.lastListSnapshot = [];
+    this.selectedMarchId = null;
+  }
+
   private captureIdReveal(marchId: number, scroll = false) {
     const actor = captureActor(this.gateway, () => null);
     const presentation = captureCenterPanelIntent(this.panel);
-    const mountGeneration = this.listMountGeneration, city = this.getCityId();
+    const mountGeneration = this.listMountGeneration, city = this.listCityId();
     const revision = this.idRevealRevision;
     return { id: marchId, scroll, current: () => revision === this.idRevealRevision && actor() && presentation() &&
-      mountGeneration === this.listMountGeneration && city === this.getCityId() && this.isOpen() };
+      mountGeneration === this.listMountGeneration && city === this.listCityId() && this.isOpen() };
   }
 
   private readonly onListKeyDownBound = (ev: KeyboardEvent): void => {
@@ -396,6 +457,11 @@ export class MarchListPanel {
       if ((ev.target as HTMLElement).closest('[data-role="march-dest-filter"]')) this.cancelIdReveal();
     });
     this.panel.addEventListener("keydown", this.onListKeyDownBound);
+    this.panel.addEventListener("keydown", event => {
+      if (event.key !== "Escape" || !this.panel.hasAttribute("data-map-tracking")) return;
+      event.preventDefault();
+      this.closeMapTracking();
+    });
     this.renderFilterControls();
     this.mountFilterSkins();
   }
@@ -437,6 +503,9 @@ export class MarchListPanel {
       void this.refreshList();
       this.startPoll();
     } else {
+      if (this.panel.hasAttribute("data-map-tracking")) {
+        this.restoreMapTrackingMode();
+      }
       this.stopPoll();
     }
   }
@@ -539,6 +608,11 @@ export class MarchListPanel {
           <p class="${MARCH_INTEL_PHASE_ETA_STRIP_CLASS}" data-role="${MARCH_INTEL_PHASE_ETA_STRIP_ROLE}"></p>
           <p class="march-info-card-primary" data-role="march-info-card-primary"></p>
           <p class="march-info-card-secondary" data-role="march-info-card-secondary"></p>
+          <div class="march-tracking-meter" data-role="march-tracking-meter" hidden>
+            <span data-role="map-tracking-time"></span><strong data-role="map-tracking-percent"></strong>
+            <progress data-role="map-tracking-progress" max="100" aria-label="当前行程进度"></progress>
+          </div>
+          <p class="march-tracking-feedback" data-role="map-tracking-feedback" role="status"></p>
           <div class="march-info-card-actions">
             <button type="button" data-action="march-info-view-dest">查看目的格点</button>
             <button type="button" data-action="march-info-remarch">再出征</button>
@@ -833,8 +907,12 @@ export class MarchListPanel {
     const now = this.nowMs();
     phaseEtaStripEl.classList.toggle("march-phase-returned", march.phase === MARCH_PHASE_RETURNED);
     phaseEtaStripEl.textContent = formatMarchIntelPhaseEtaStrip(march, now);
-    primaryEl.textContent = formatMarchInfoCardPrimary(march);
-    secondaryEl.textContent = formatMarchInfoCardSecondary(march, now);
+    const mapTracking = this.panel.hasAttribute("data-map-tracking");
+    primaryEl.textContent = mapTracking
+      ? `${formatMarchPurpose(march.purpose)} · ${formatMarchCoordPair(march.from_x, march.from_y, march.to_x, march.to_y)}`
+      : formatMarchInfoCardPrimary(march);
+    secondaryEl.textContent = mapTracking ? formatMarchForceSummary(march) ?? "" : formatMarchInfoCardSecondary(march, now);
+    this.syncTrackingProgress(march, now);
     syncMarchIntelPhaseEtaMutualHighlight(this.panel, march.march_id ?? null);
 
     const remarchBtn = card.querySelector<HTMLButtonElement>('[data-action="march-info-remarch"]');
@@ -851,19 +929,43 @@ export class MarchListPanel {
     viewDestBtn?.toggleAttribute("disabled", !hasDest);
     remarchBtn?.toggleAttribute("disabled", !hasDest);
     openMilitaryBtn?.toggleAttribute("disabled", !hasDest);
-    const replayReportId = resolveBattleReportIdForMarchReplay(
-      march,
-      readBattleReportReplaySession(),
-    );
+    const replayReportId = this.battleReportId(march);
     replayReportBtn?.toggleAttribute("disabled", replayReportId == null);
     const phase = march.phase ?? 0;
     recallBtn?.toggleAttribute("disabled", phase !== 2 && phase !== 3);
     // The server owns item stock; only the phase decides whether the action is
     // offered, and a missing item surfaces as a clear gateway error.
-    speedupBtn?.toggleAttribute("disabled", phase !== 2 && phase !== 4);
+    speedupBtn?.toggleAttribute("disabled", (phase !== 2 && phase !== 4) ||
+      (mapTracking && this.speedupItemAvailable?.() === false));
     if (openMilitaryBtn && march.march_id != null) {
       openMilitaryBtn.setAttribute("data-march-id", String(march.march_id));
     }
+  }
+
+  private syncTrackingProgress(march: MarchSummary, now: number): void {
+    const group = this.panel.querySelector<HTMLElement>('[data-role="march-tracking-meter"]');
+    if (!group) return;
+    const returning = march.phase === 4;
+    const travelled = march.phase === MARCH_PHASE_RETURNED;
+    const outbound = march.phase === 2;
+    group.hidden = !outbound && !returning && !travelled;
+    if (group.hidden) return;
+    const timing = this.getMapMarchTiming?.(march.march_id ?? 0);
+    const start = returning && timing?.phase === 4 && timing.return_finish_at_ms === march.return_finish_at_ms
+      ? timing.return_start_at_ms : outbound ? march.depart_at_ms : undefined;
+    const end = returning ? march.return_finish_at_ms : march.arrive_at_ms;
+    const percent = travelled ? 100 : start && end && end > start
+      ? Math.max(0, Math.min(100, Math.floor((now - start) / (end - start) * 100))) : null;
+    const progress = group.querySelector<HTMLProgressElement>("progress")!;
+    if (percent == null) progress.removeAttribute("value");
+    else if (progress.value !== percent || !progress.hasAttribute("value")) progress.value = percent;
+    const time = group.querySelector('[data-role="map-tracking-time"]')!;
+    const duration = end && end > now ? formatUpgradeDurationSec(Math.ceil((end - now) / 1000)) : "等待结算";
+    const remaining = travelled ? "已归队" : `${returning ? "返程" : "出征"} · ${duration}`;
+    if (time.textContent !== remaining) time.textContent = remaining;
+    const label = group.querySelector('[data-role="map-tracking-percent"]')!;
+    const text = percent == null ? "" : `${percent}%`;
+    if (label.textContent !== text) label.textContent = text;
   }
 
   private applyPhaseChangeRowPulses(): void {
@@ -911,11 +1013,12 @@ export class MarchListPanel {
       `[data-role="${MARCH_INTEL_PHASE_ETA_STRIP_ROLE}"]`,
     );
     const selected = this.getSelectedMarch();
-    if (infoSecondary && selected) {
+    if (infoSecondary && selected && !this.panel.hasAttribute("data-map-tracking")) {
       infoSecondary.textContent = formatMarchInfoCardSecondary(selected, now);
     }
     if (phaseEtaStripEl && selected) {
       phaseEtaStripEl.textContent = formatMarchIntelPhaseEtaStrip(selected, now);
+      this.syncTrackingProgress(selected, now);
     }
     const etaNodes = this.panel.querySelectorAll<HTMLElement>(
       `[data-role="${MARCH_ROW_RECENT_ETA_ROLE}"]`,
@@ -953,9 +1056,12 @@ export class MarchListPanel {
   private async refreshList(): Promise<void> {
     const generation = ++this.listRequestGeneration;
     const mountGeneration = this.listMountGeneration;
-    const fresh = beginMarchSnapshotRead(this.gateway, this.getCityId);
+    const cityId = this.listCityId();
+    const offCity = cityId !== this.getCityId();
+    const fresh = offCity ? captureActor(this.gateway, () => null) : beginMarchSnapshotRead(this.gateway, this.listCityId);
     const current = (apply = false) => {
-      if (generation < this.listAppliedGeneration || mountGeneration !== this.listMountGeneration || !fresh(apply)) return false;
+      if (cityId !== this.listCityId() || generation < this.listAppliedGeneration ||
+          mountGeneration !== this.listMountGeneration || !fresh(apply)) return false;
       if (apply) this.listAppliedGeneration = generation;
       return true;
     };
@@ -963,7 +1069,6 @@ export class MarchListPanel {
     this.listLoading = true;
     this.renderList();
     this.onStatus("拉取行军…");
-    const cityId = this.getCityId();
     const prevSnapshot = this.lastListSnapshot;
     try {
       const res = await readMarchListSnapshot(this.gateway, cityId, current);
@@ -1000,7 +1105,7 @@ export class MarchListPanel {
     const scrollToRevealed = this.resolvePendingIdReveal();
     this.syncHighlightFromSession();
     this.tryRestoreMinimapMarchFocus();
-    this.onMarchesUpdated?.(this.marches);
+    if (!offCity) this.onMarchesUpdated?.(this.marches);
     this.listLoading = false;
     this.renderList();
     scrollToRevealed?.();
@@ -1008,6 +1113,7 @@ export class MarchListPanel {
 
   /** 同步小地图的权威列表，避免关闭面板后旧阶段覆盖军事/世界只读摘要。 */
   syncMinimapMarchFocusFromSnapshot(marches: MarchSummary[]): void {
+    if (this.listCityId() !== this.getCityId()) return;
     const reminders = detectNewMarchArrivalReminders(this.lastListSnapshot, marches, new Set());
     if (reminders.length) this.onMarchArrivalReminders?.(reminders);
     this.pendingPhaseChangePulseIds = detectMarchPhaseChange(this.marches, marches);
@@ -1193,10 +1299,7 @@ export class MarchListPanel {
       ev.stopPropagation();
       const march = this.getSelectedMarch();
       if (!march) return;
-      const reportId = resolveBattleReportIdForMarchReplay(
-        march,
-        readBattleReportReplaySession(),
-      );
+      const reportId = this.battleReportId(march);
       if (reportId != null) this.onReplayBattleReportFromInfoCard?.(march, reportId);
       return;
     }

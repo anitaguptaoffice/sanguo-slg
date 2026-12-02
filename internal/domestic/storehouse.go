@@ -50,21 +50,29 @@ func StorehouseProtected(wallet Resources, level int32) Resources {
 	if pct <= 0 {
 		return Resources{}
 	}
-	return Resources{
-		Food:  wallet.Food * int64(pct) / 100,
-		Wood:  wallet.Wood * int64(pct) / 100,
-		Stone: wallet.Stone * int64(pct) / 100,
-		Iron:  wallet.Iron * int64(pct) / 100,
+	protected := func(amount int64) int64 {
+		return amount/100*int64(pct) + amount%100*int64(pct)/100
 	}
+	return Resources{Food: protected(wallet.Food), Wood: protected(wallet.Wood),
+		Stone: protected(wallet.Stone), Iron: protected(wallet.Iron)}
+}
+
+func productionStorageCapacity(c *CityState) int64 {
+	capacity := int64(whCapBase) + whCapPerLvl*int64(mainHallLvl(c)) + StorehouseCapacityBonus(StorehouseLevel(c))
+	if pct := TechnicBonus(c, "storage_pct"); pct > 0 {
+		capacity = capacity * (100 + pct) / 100
+	}
+	return capacity
 }
 
 // StorehouseView is the warehouse panel snapshot.
 type StorehouseView struct {
-	Level             int32
-	CapacityBonus     int64
-	ProtectionPercent int32
-	Protected         Resources
-	Wallet            Resources
+	Level               int32
+	CapacityBonus       int64
+	CapacityPerResource int64
+	ProtectionPercent   int32
+	Protected           Resources
+	Wallet              Resources
 }
 
 // Storehouse reads the warehouse level, capacity bonus and protected amounts
@@ -81,10 +89,11 @@ func (h *Hub) Storehouse(ctx context.Context, cityID int64) (StorehouseView, err
 	}
 	level := StorehouseLevel(c)
 	return StorehouseView{
-		Level:             level,
-		CapacityBonus:     StorehouseCapacityBonus(level),
-		ProtectionPercent: StorehouseProtectionPercent(level),
-		Protected:         StorehouseProtected(c.Wallet, level),
-		Wallet:            c.Wallet,
+		Level:               level,
+		CapacityBonus:       StorehouseCapacityBonus(level),
+		CapacityPerResource: productionStorageCapacity(c),
+		ProtectionPercent:   StorehouseProtectionPercent(level),
+		Protected:           StorehouseProtected(c.Wallet, level),
+		Wallet:              c.Wallet,
 	}, nil
 }

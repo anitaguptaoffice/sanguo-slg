@@ -1,8 +1,10 @@
 import {
   heroMatchesDeployableFilter,
+  heroMeetsDeployableLoyalty,
   type HeroListFilterContext,
 } from "@/net/heroListFilter";
-import type { HeroSummary } from "@/net/heroMailState";
+import { parseHeroAttributes, type HeroSummary } from "@/net/heroMailState";
+import { formatHeroStatusLabel, HERO_STATUS_IDLE } from "@/net/marchHeroPick";
 
 /** CLIENT-213：列表行忠诚次行 DOM class。 */
 export const HERO_LIST_LOYALTY_SUBLINE_CLASS = "hero-list-row-loyalty-subline";
@@ -28,12 +30,18 @@ export function normalizeListPlayerHeroSummary(
   raw: HeroSummary | Record<string, unknown>,
 ): HeroListLoyaltySublineSource {
   const r = raw as Record<string, unknown>;
+  const name = typeof r.template_name === "string" ? r.template_name.trim() : "";
+  const status = numField(r.status);
+  const attributes = parseHeroAttributes(r.attributes);
   return {
     hero_id: numField(r.hero_id),
     template_cfg_id: numField(r.template_cfg_id),
     level: numField(r.level),
     loyalty: numField(r.loyalty),
     morale: numField(r.morale ?? r.morale_value),
+    ...(name && { template_name: name }),
+    ...(status !== undefined && { status }),
+    ...(attributes && { attributes }),
   };
 }
 
@@ -42,7 +50,7 @@ export function heroListRowShowsLoyaltyWarnDot(
   hero: HeroListLoyaltySublineSource,
   ctx?: HeroListFilterContext,
 ): boolean {
-  return !heroMatchesDeployableFilter(hero, ctx);
+  return !heroMeetsDeployableLoyalty(hero, ctx);
 }
 
 /**
@@ -59,6 +67,8 @@ export function formatHeroListLoyaltySubline(
   if (morale != null && Number.isFinite(morale)) {
     parts.push(`士气 ${morale}`);
   }
-  parts.push(heroMatchesDeployableFilter(hero, ctx) ? "可出征" : "不可出征");
+  parts.push(hero.status && hero.status !== HERO_STATUS_IDLE
+    ? formatHeroStatusLabel(hero.status)
+    : heroMatchesDeployableFilter(hero, ctx) ? "可出征" : "不可出征");
   return parts.join(" · ");
 }

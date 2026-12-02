@@ -865,18 +865,38 @@ export class ContentPanels {
       if (typeof id !== "number" || !Number.isSafeInteger(id) || id <= 0) continue;
       const li = document.createElement("li");
       li.dataset.questId = String(id);
+      li.dataset.questState = String(q.state ?? 0);
       li.tabIndex = -1;
       const { title, description, progress } = questDisplay(q);
       const name = document.createElement("strong");
       name.textContent = title;
-      const state = document.createElement("small");
-      state.textContent = `${questStateLabel(q.state)} · 进度 ${progress}`;
+      const state = document.createElement("span");
+      state.className = "quest-state";
+      state.textContent = questStateLabel(q.state);
+      const heading = document.createElement("div");
+      heading.className = "quest-row-heading";
+      heading.append(name, state);
       const copy = document.createElement("div");
-      copy.append(name, state);
+      copy.className = "quest-row-copy";
+      copy.appendChild(heading);
       if (description) {
         const goal = document.createElement("p");
         goal.textContent = description;
         copy.append(goal);
+      }
+      const target = q.progress_target ?? 0;
+      if ((q.state ?? 0) >= 2 && Number.isFinite(target) && target > 0) {
+        const progressRow = document.createElement("div");
+        progressRow.className = "quest-progress";
+        const meter = document.createElement("progress");
+        meter.setAttribute("aria-label", `${title}进度`);
+        meter.max = target;
+        const current = q.progress_current ?? 0;
+        meter.value = Number.isFinite(current) ? Math.max(0, Math.min(current, target)) : 0;
+        const value = document.createElement("span");
+        value.textContent = progress;
+        progressRow.append(meter, value);
+        copy.appendChild(progressRow);
       }
       li.append(copy);
       const accept = q.state === 1;
@@ -887,6 +907,7 @@ export class ContentPanels {
         button.type = "button";
         button.dataset.action = accept ? "accept-quest" : "claim-quest";
         button.textContent = accept ? "接取" : recover ? "核对奖励" : "领奖";
+        if (q.state === 3) button.classList.add("art-btn-primary");
         button.setAttribute("aria-label", `${button.textContent} · ${title}`);
         button.disabled = this.questActionPending;
         li.append(button);

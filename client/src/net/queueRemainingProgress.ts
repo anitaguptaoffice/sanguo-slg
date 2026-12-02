@@ -1,7 +1,5 @@
 import type { CityBuilding } from "@/net/bootstrapSession";
-import { buildingCfgIdForSlot } from "@/net/dailyQuestQueueMatch";
 import { formatUpgradeRemaining } from "@/net/hudFormat";
-import { computeUpgradeCostAtLevel } from "@/net/previewUpgradeCost";
 import { previewRecruitCost } from "@/net/previewRecruitCost";
 import {
   DOMESTIC_QUEUE_ETA_SEGMENT_LABEL_CLASS,
@@ -86,20 +84,6 @@ function escapeHtml(text: string): string {
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;");
-}
-
-/** 由 finish_at 与 cfg 升级耗时反推起点（无服务端 started_at 时）。 */
-export function inferBuildUpgradeStartedAtMs(building: CityBuilding): number | null {
-  const finish = building.upgrade_finish_at_ms ?? 0;
-  if (finish <= 0) return null;
-  const level = building.level ?? 0;
-  const targetLevel = level + 1;
-  const cfgId =
-    building.building_cfg_id ?? buildingCfgIdForSlot(building.slot_key ?? "");
-  if (cfgId <= 0) return null;
-  const computed = computeUpgradeCostAtLevel(cfgId, targetLevel);
-  if (!computed || computed.timeSec <= 0) return null;
-  return finish - computed.timeSec * 1000;
 }
 
 export function inferRecruitQueueStartedAtMs(entry: RecruitQueueEntry): number | null {

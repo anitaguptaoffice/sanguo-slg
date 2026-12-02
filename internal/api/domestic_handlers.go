@@ -7,6 +7,8 @@ import (
 	apicommon "github.com/anitaguptaoffice/sanguo-slg/internal/account/pb/sanguo/common/v1"
 	domesticv1 "github.com/anitaguptaoffice/sanguo-slg/internal/api/pb/sanguo/domestic/v1"
 	"github.com/anitaguptaoffice/sanguo-slg/internal/domestic"
+	"github.com/anitaguptaoffice/sanguo-slg/internal/hero"
+	"github.com/anitaguptaoffice/sanguo-slg/internal/military/march"
 	commonv1 "github.com/anitaguptaoffice/sanguo-slg/internal/platform/gateway/pb/sanguo/common/v1"
 	"github.com/anitaguptaoffice/sanguo-slg/internal/world"
 )
@@ -44,7 +46,7 @@ func (s *Server) handleStartBuildingUpgrade(ctx context.Context, pkt *commonv1.C
 		return nil, err
 	}
 	city = s.citySnapshot(req.GetCityId())
-	level := int32(1)
+	level := int32(0)
 	if city != nil {
 		if inst := city.Buildings[req.GetSlotKey()]; inst != nil {
 			level = inst.Level
@@ -54,13 +56,22 @@ func (s *Server) handleStartBuildingUpgrade(ctx context.Context, pkt *commonv1.C
 	if !res.FinishAt.IsZero() {
 		finishMS = res.FinishAt.UnixMilli()
 	}
+	startMS := int64(0)
+	if !res.StartedAt.IsZero() {
+		startMS = res.StartedAt.UnixMilli()
+	}
+	buildingFinishMS := int64(0)
+	if res.InProgress {
+		buildingFinishMS = finishMS
+	}
 	_ = s.prestigeService().Add(ctx, pc.ServerID, pc.PlayerID, 10)
 	data, err := marshal(&domesticv1.StartBuildingUpgradeResponse{
 		Building: &apicommon.CityBuilding{
-			SlotKey:           req.GetSlotKey(),
-			BuildingCfgId:     req.GetBuildingCfgId(),
-			Level:             level,
-			UpgradeFinishAtMs: finishMS,
+			SlotKey:            req.GetSlotKey(),
+			BuildingCfgId:      req.GetBuildingCfgId(),
+			Level:              level,
+			UpgradeFinishAtMs:  buildingFinishMS,
+			UpgradeStartedAtMs: startMS,
 		},
 		Wallet:     walletProto(res.Wallet),
 		QueueId:    res.JobID,
@@ -120,32 +131,63 @@ func (s *Server) handleGetCityState(ctx context.Context, pkt *commonv1.ClientPac
 		return errResp(pkt.GetTraceId(), commonv1.ErrorCode_WORLD_CITY_NOT_FOUND, "city not found"), nil
 	}
 	s.questFlushBuildCompletions(ctx, pc.ServerID, city.PlayerID, city)
-	finishBySlot := domestic.ActiveUpgradeFinishBySlot(city)
-	buildings := make([]*apicommon.CityBuilding, 0, len(city.Buildings))
+	activeBySlot := domestic.ActiveUpgradeBySlot(city)
+	buildings := make([]*apicommon.CityBuilding, 0, len(city.Buildings)+len(activeBySlot))
 	for slot, inst := range city.Buildings {
-		finishMS := int64(0)
-		if t, ok := finishBySlot[slot]; ok {
-			finishMS = t.UnixMilli()
-		}
-		buildings = append(buildings, &apicommon.CityBuilding{
-			SlotKey:           slot,
-			BuildingCfgId:     inst.CfgID,
-			Level:             inst.Level,
-			UpgradeFinishAtMs: finishMS,
-		})
+		row := &apicommon.CityBuilding{SlotKey: slot, BuildingCfgId: inst.CfgID, Level: inst.Level}
+		setBuildingUpgradeTimes(row, activeBySlot[slot])
+		buildings = append(buildings, row)
 	}
-	prod := cityProductionRatesPerHour(city, domestic.DefaultCatalog(), s.ownedFieldBonus(ctx, pc.ServerID, city.ID))
+	for slot, job := range activeBySlot {
+		if city.Buildings[slot] == nil {
+			row := &apicommon.CityBuilding{SlotKey: slot, BuildingCfgId: job.CfgID}
+			setBuildingUpgradeTimes(row, job)
+			buildings = append(buildings, row)
+		}
+	}
+	prod := s.domestic.ProductionRatesPerHour(city, s.ownedFieldBonus(ctx, pc.ServerID, city.ID))
 	data, err := marshal(&domesticv1.GetCityStateResponse{
 		Wallet:          walletProto(city.Wallet),
 		Buildings:       buildings,
 		ProductionRates: walletProto(prod),
 		Garrison:        garrison,
 		RecruitQueue:    queue,
+		MarchPlanning:   cityMarchPlanning(city),
 	})
 	if err != nil {
 		return nil, err
 	}
 	return okResp(pkt.GetTraceId(), data), nil
+}
+
+func cityMarchPlanning(city *domestic.CityState) *domesticv1.MarchPlanning {
+	catalog := march.DefaultUnitCatalog()
+	bonus := int32(domestic.TechnicBonus(city, "march_speed_pct"))
+	var hall int32
+	if building := city.Buildings["hall"]; building != nil {
+		hall = building.Level
+	}
+	plan := &domesticv1.MarchPlanning{
+		TravelSecondsNumerator: march.TravelSecondsNumerator,
+		BaseCommandCapacity:    march.CommandCap(hall, int32(domestic.TechnicBonus(city, "command_add"))),
+		TroopsPerCommand:       march.CommandCapacityPerStat,
+		HeroForceCost:          hero.MarchForceMarchCost,
+	}
+	for id := int32(1); id <= 12; id++ { // The resident garrison and durable dispatch support these units.
+		speed := march.SpeedWithBonus(catalog[id].Speed, bonus)
+		plan.Units = append(plan.Units, &domesticv1.MarchUnitSpeed{UnitCfgId: id, Speed: int32(speed)})
+	}
+	return plan
+}
+
+func setBuildingUpgradeTimes(row *apicommon.CityBuilding, job *domestic.BuildJob) {
+	if job == nil {
+		return
+	}
+	row.UpgradeFinishAtMs = job.FinishAt.UnixMilli()
+	if !job.StartedAt.IsZero() {
+		row.UpgradeStartedAtMs = job.StartedAt.UnixMilli()
+	}
 }
 
 func walletProto(w domestic.Resources) *apicommon.ResourceWallet {
@@ -202,7 +244,8 @@ func civicProto(v domestic.CivicView) *domesticv1.CityCivicView {
 		Morale: v.Morale, TaxRate: v.TaxRate, WorkRate: v.WorkRate,
 		EffectiveWorkRate: v.EffectiveWork, IdlePopulation: v.IdlePopulation,
 		Troops: v.Troops, FoodUpkeepPerHour: v.FoodUpkeepHour, GoldPerHour: v.GoldPerHour,
-		Gold: v.Gold,
+		Gold: v.Gold, TargetMorale: v.TargetMorale, PacifyGoldCost: v.PacifyGoldCost,
+		PacifyMoraleGain: v.PacifyGain, LevyResourceGain: v.LevyGain, LevyMoraleLoss: v.LevyMoraleLoss,
 	}
 }
 

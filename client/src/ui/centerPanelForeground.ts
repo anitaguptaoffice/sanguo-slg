@@ -16,11 +16,11 @@ export function captureCenterPanelIntent(root: HTMLElement): () => boolean {
     && (!mount || epochs.get(mount) === epoch);
 }
 
-export function openCenterPanel(root: HTMLElement): void {
+export function openCenterPanel(root: HTMLElement, options?: { keepPeers?: boolean }): void {
   bump(root);
   const active = root.ownerDocument.activeElement;
   if (active instanceof HTMLElement && !root.contains(active)) triggers.set(root, active);
-  for (const peer of Array.from(root.parentElement?.children ?? [])) {
+  for (const peer of options?.keepPeers ? [] : Array.from(root.parentElement?.children ?? [])) {
     if (peer !== root && peer instanceof HTMLElement && peer.matches(peerSelector) && !peer.classList.contains("hidden")) {
       peer.dispatchEvent(new Event("center-panel-suspend"));
       peer.classList.add("hidden");

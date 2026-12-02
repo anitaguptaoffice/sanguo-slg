@@ -8,6 +8,7 @@ import (
 	"github.com/anitaguptaoffice/sanguo-slg/internal/military/battle"
 	"github.com/anitaguptaoffice/sanguo-slg/internal/military/report"
 	commonv1 "github.com/anitaguptaoffice/sanguo-slg/internal/platform/gateway/pb/sanguo/common/v1"
+	"github.com/jackc/pgx/v5"
 )
 
 const (
@@ -42,13 +43,47 @@ func (s *Server) handleGetBattleReport(ctx context.Context, pkt *commonv1.Client
 	if !playerCanViewReport(pc.PlayerID, rec) {
 		return errResp(pkt.GetTraceId(), commonv1.ErrorCode_COMMON_UNAUTHORIZED, "forbidden"), nil
 	}
-	data, err := marshal(&militaryv1.GetBattleReportResponse{
-		Report: battleReportViewProto(rec),
-	})
+	view := battleReportViewProto(rec)
+	view.March = s.battleReportMarch(ctx, pc, rec)
+	data, err := marshal(&militaryv1.GetBattleReportResponse{Report: view})
 	if err != nil {
 		return nil, err
 	}
 	return okResp(pkt.GetTraceId(), data), nil
+}
+
+func (s *Server) battleReportMarch(ctx context.Context, pc PlayerContext, rec report.Record) *militaryv1.BattleReportMarch {
+	if rec.Detail.MarchID <= 0 {
+		return nil
+	}
+	view := &militaryv1.BattleReportMarch{Purpose: int32(rec.Detail.MarchPurpose)}
+	pool := s.PlayersPool()
+	if pool == nil || pc.PlayerID != rec.AttackerPlayerID {
+		return view
+	}
+	var status int16
+	var rewardsPending bool
+	err := pool.QueryRow(ctx, `SELECT m.status, EXISTS (SELECT 1 FROM march_loot l
+		WHERE l.server_id=m.server_id AND l.march_id=m.march_id)
+		FROM march_order m JOIN field_army a USING (server_id,army_id)
+		WHERE m.server_id=$1 AND m.march_id=$2 AND a.owner_player_id=$3`,
+		pc.ServerID, rec.Detail.MarchID, pc.PlayerID).Scan(&status, &rewardsPending)
+	if err != nil {
+		if !errors.Is(err, pgx.ErrNoRows) {
+			s.log.WarnContext(ctx, "battle report return state unavailable", "report_id", rec.ReportID, "err", err)
+		}
+		return view
+	}
+	view.MarchId = rec.Detail.MarchID
+	switch {
+	case status == 3:
+		view.ReturnState = "returning"
+	case status == 4 && len(rec.Detail.FinalAttackerUnits) == 0 && len(rec.Detail.FinalAttacker) == 0:
+		view.ReturnState = "no_survivors"
+	case status == 4 && !rewardsPending:
+		view.ReturnState = "returned"
+	}
+	return view
 }
 
 func (s *Server) handleListBattleReports(ctx context.Context, pkt *commonv1.ClientPacket) (*commonv1.ServerPacket, error) {

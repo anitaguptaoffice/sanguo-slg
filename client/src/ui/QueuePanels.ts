@@ -58,7 +58,6 @@ import { resetQueuePanelViewportScroll } from "@/ui/queuePanelScroll";
 import { buildBuildQueueSlotMatrix } from "@/net/buildQueueMatrix";
 import {
   appendQueueRemainingProgressRow,
-  inferBuildUpgradeStartedAtMs,
   inferRecruitQueueStartedAtMs,
 } from "@/net/queueRemainingProgress";
 import {
@@ -654,10 +653,10 @@ export class QueuePanels {
     const keys = buildRows.map((b) => {
       const slot = b.slot_key, cfg = b.building_cfg_id ?? buildingCfgIdForSlot(slot ?? "");
       const level = b.level ?? 0, finish = b.upgrade_finish_at_ms;
-      const start = inferBuildUpgradeStartedAtMs(b);
+      const start = b.upgrade_started_at_ms ?? 0;
       if (!slot || slot.trim() !== slot || !Number.isSafeInteger(cfg) || cfg <= 0 ||
           !Number.isSafeInteger(level) || level < 0 || !Number.isSafeInteger(finish) ||
-          start == null || !Number.isFinite(start)) return null;
+          !Number.isSafeInteger(start)) return null;
       return JSON.stringify([slot, cfg, level, finish, start]);
     });
     const eligible = !this.buildListLoading && !this.buildListError && !completeSlots.length &&
@@ -756,7 +755,7 @@ export class QueuePanels {
         li,
         b.upgrade_finish_at_ms ?? 0,
         now,
-        inferBuildUpgradeStartedAtMs(b),
+        b.upgrade_started_at_ms,
       );
       const linkedQuest = findBuildDailyQuestForBuilding(b, dailyRows, now);
       if (linkedQuest) {

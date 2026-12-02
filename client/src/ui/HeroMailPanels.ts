@@ -93,6 +93,7 @@ import {
   type MailRow,
   type RecruitTemplatePreview,
 } from "@/net/heroMailState";
+import { marchCommandCapacity } from "@/net/marchFormSummary";
 import {
   formatMailFilterChips,
   formatMailRowCountBadge,
@@ -512,6 +513,7 @@ export class HeroMailPanels {
     private readonly onRecruitMaterialPulse?: (keys: (keyof ResourceWallet)[]) => void,
     private readonly assets?: AssetLoader,
     private readonly dismissHeroToolbarTrigger?: () => HTMLElement | null,
+    private readonly onOpenFormation?: (heroId: number) => void,
   ) {}
 
   attach(): void {
@@ -1735,6 +1737,57 @@ export class HeroMailPanels {
       })}
       <p class="hero-list-refresh-status hidden" data-role="hero-list-refreshed-at" aria-label="列表上次刷新"></p>
       <p class="march-form-error-sibling hidden" data-role="hero-list-form-error" role="alert"></p>
+      <div class="panel-scroll-body" data-role="hero-scroll">
+        <div
+          class="hero-list-toolbar panel-filter-chip-bar"
+          data-role="hero-list-filter-bar"
+          role="group"
+          aria-label="将领列表筛选"
+        >
+          <button
+            type="button"
+            class="hero-filter-btn"
+            data-ui-filter-chip
+            data-action="hero-filter-all"
+            aria-pressed="true"
+          >
+            <span class="art-filter-chip-label">全部</span>
+          </button>
+          <button
+            type="button"
+            class="hero-filter-btn"
+            data-ui-filter-chip
+            data-action="hero-filter-deployable"
+            aria-pressed="false"
+          >
+            <span class="art-filter-chip-label">可出征</span>
+          </button>
+          <button
+            type="button"
+            class="hero-filter-btn"
+            data-ui-filter-chip
+            data-action="hero-sort-level"
+            aria-pressed="true"
+          >
+            <span class="art-filter-chip-label">等级↓</span>
+          </button>
+          <button
+            type="button"
+            class="hero-filter-btn"
+            data-ui-filter-chip
+            data-action="hero-sort-loyalty"
+            aria-pressed="false"
+          >
+            <span class="art-filter-chip-label">忠诚↓</span>
+          </button>
+        </div>
+        <ul class="hero-list" data-role="hero-list"></ul>
+        <div class="hero-detail" data-role="hero-detail"></div>
+        <details class="hero-template-catalog">
+          <summary>全部招募将领</summary>
+          <ul class="template-list" data-role="template-list"></ul>
+        </details>
+      </div>
       <details class="hero-recruit-host" data-role="hero-recruit-host" open>
         <summary class="hero-recruit-host-summary">招募 / 客栈</summary>
         <button type="button" data-action="refresh-templates">刷新名册</button>
@@ -1809,57 +1862,7 @@ export class HeroMailPanels {
           </details>
         </section>
       </div>
-      <div class="panel-scroll-body" data-role="hero-scroll">
-        <div
-          class="hero-list-toolbar panel-filter-chip-bar"
-          data-role="hero-list-filter-bar"
-          role="group"
-          aria-label="将领列表筛选"
-        >
-          <button
-            type="button"
-            class="hero-filter-btn"
-            data-ui-filter-chip
-            data-action="hero-filter-all"
-            aria-pressed="true"
-          >
-            <span class="art-filter-chip-label">全部</span>
-          </button>
-          <button
-            type="button"
-            class="hero-filter-btn"
-            data-ui-filter-chip
-            data-action="hero-filter-deployable"
-            aria-pressed="false"
-          >
-            <span class="art-filter-chip-label">可出征</span>
-          </button>
-          <button
-            type="button"
-            class="hero-filter-btn"
-            data-ui-filter-chip
-            data-action="hero-sort-level"
-            aria-pressed="true"
-          >
-            <span class="art-filter-chip-label">等级↓</span>
-          </button>
-          <button
-            type="button"
-            class="hero-filter-btn"
-            data-ui-filter-chip
-            data-action="hero-sort-loyalty"
-            aria-pressed="false"
-          >
-            <span class="art-filter-chip-label">忠诚↓</span>
-          </button>
-        </div>
-        <ul class="hero-list" data-role="hero-list"></ul>
-        <div class="hero-detail" data-role="hero-detail"></div>
-        <details class="hero-template-catalog">
-          <summary>全部招募将领</summary>
-          <ul class="template-list" data-role="template-list"></ul>
-        </details>
-      </div>
+
     `;
     return el;
   }
@@ -2124,6 +2127,10 @@ export class HeroMailPanels {
           this.getHeroLargessNextAtMs(),
           Date.now(),
         );
+        const attributes = this.heroDetail?.attributes;
+        const fieldCapacity = this.heroDetail?.hero_id ? marchCommandCapacity(this.getSession()?.marchPlanning, {
+          heroId: this.heroDetail.hero_id, command: attributes?.field_bonuses?.command ?? attributes?.command,
+        }) : undefined;
         const markup = renderHeroDetailMarkup(
           this.heroDetail,
           this.recruitAffordSummaryForHeroDetail(),
@@ -2132,12 +2139,13 @@ export class HeroMailPanels {
           cultivationHtml + largessHtml,
           bag,
           formatHeroDetailFromListHint(this.heroDetailListContext),
+          fieldCapacity,
         );
         const key = JSON.stringify([this.selectedHeroId, this.heroDetail, this.recruitTemplateForHeroDetail(),
           this.heroDetailListContext, this.heroUpgradeSubmitState, this.heroForceSubmitState,
           this.heroPointSubmitState, this.heroExprSubmitState, this.heroCultivationSubmitState,
           this.heroLargessSubmitState, this.heroLargessGiftMode, this.heroLargessItemCfgId,
-          this.recruitBagReady(), this.recruitBagError]);
+          this.recruitBagReady(), this.recruitBagError, fieldCapacity]);
         const cache = this.detailRefreshCache;
         const synced = economyRefresh && cache?.root === detailEl && cache.detail === this.heroDetail &&
           cache.key === key && this.syncDetailEconomy(detailEl, markup);
@@ -4119,6 +4127,11 @@ export class HeroMailPanels {
     }
     if (btnAction === "hero-back-to-list") {
       this.restoreHeroListFromReturnState();
+      return;
+    }
+    if (btnAction === "hero-open-formation") {
+      const heroId = this.heroDetail?.hero_id;
+      if (heroId) this.onOpenFormation?.(heroId);
       return;
     }
     const tplLi = (ev.target as HTMLElement).closest("li[data-template-id]");

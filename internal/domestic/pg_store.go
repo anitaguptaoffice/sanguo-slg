@@ -32,11 +32,14 @@ type buildPayload struct {
 	Slot   string `json:"slot"`
 	CfgID  int32  `json:"cfg_id"`
 	Target int32  `json:"target"`
+	// Existing rows have an estimated start_at, so only trust it with this marker.
+	HasStartedAt bool `json:"has_started_at,omitempty"`
 }
 
 type researchPayload struct {
-	TID    int32 `json:"tid"`
-	Target int32 `json:"target"`
+	TID          int32 `json:"tid"`
+	Target       int32 `json:"target"`
+	HasStartedAt bool  `json:"has_started_at,omitempty"`
 }
 
 // SaveCity writes wallet snapshot, buildings, and pending build queue rows.
@@ -167,7 +170,7 @@ func (p *PGStore) saveCityInTx(ctx context.Context, sid int32, c *CityState, cat
 		if job.Status != QueueWaiting && job.Status != QueueActive {
 			continue
 		}
-		pl, err := json.Marshal(buildPayload{Slot: job.Slot, CfgID: job.CfgID, Target: job.Target})
+		pl, err := json.Marshal(buildPayload{Slot: job.Slot, CfgID: job.CfgID, Target: job.Target, HasStartedAt: !job.StartedAt.IsZero()})
 		if err != nil {
 			return err
 		}
@@ -187,22 +190,29 @@ func (p *PGStore) saveCityInTx(ctx context.Context, sid int32, c *CityState, cat
 		sid, c.PlayerID, queueTypeResearch, c.ID); err != nil {
 		return err
 	}
-	if c.ResearchJob != nil {
-		pl, err := json.Marshal(researchPayload{TID: c.ResearchJob.TID, Target: c.ResearchJob.Target})
+	if c.ResearchJob != nil && c.ResearchJob.CityID == c.ID {
+		pl, err := json.Marshal(researchPayload{
+			TID: c.ResearchJob.TID, Target: c.ResearchJob.Target, HasStartedAt: !c.ResearchJob.StartedAt.IsZero(),
+		})
 		if err != nil {
 			return err
+		}
+		start := c.ResearchJob.StartedAt
+		if start.IsZero() {
+			start = c.ResearchJob.FinishAt
 		}
 		_, err = tx.Exec(ctx, `INSERT INTO work_queue (
 			server_id, queue_id, player_id, city_id, queue_type, payload, start_at, finish_at, status
 		) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
-			sid, c.ResearchJob.ID, c.PlayerID, c.ID, queueTypeResearch, pl, now, c.ResearchJob.FinishAt, int16(c.ResearchJob.Status))
+			sid, c.ResearchJob.ID, c.PlayerID, c.ID, queueTypeResearch, pl, start, c.ResearchJob.FinishAt, int16(c.ResearchJob.Status))
 		if err != nil {
 			return err
 		}
 	}
 	for tid, level := range c.Research {
 		if _, err = tx.Exec(ctx, `INSERT INTO player_research(server_id,player_id,tech_cfg_id,level)
-			VALUES($1,$2,$3,$4) ON CONFLICT (server_id,player_id,tech_cfg_id) DO UPDATE SET level=EXCLUDED.level`,
+			VALUES($1,$2,$3,$4) ON CONFLICT (server_id,player_id,tech_cfg_id)
+			DO UPDATE SET level=GREATEST(player_research.level, EXCLUDED.level)`,
 			sid, c.PlayerID, tid, level); err != nil {
 			return err
 		}
@@ -284,9 +294,12 @@ func (p *PGStore) LoadCity(ctx context.Context, sid int32, cityID, playerID int6
 		if err := json.Unmarshal(raw, &pl); err != nil {
 			return nil, err
 		}
+		if !pl.HasStartedAt {
+			start = time.Time{}
+		}
 		c.BuildJobs = append(c.BuildJobs, &BuildJob{
 			ID: id, Slot: pl.Slot, CfgID: pl.CfgID, Target: pl.Target,
-			Status: QueueStatus(st), FinishAt: finish,
+			Status: QueueStatus(st), StartedAt: start, FinishAt: finish,
 		})
 		if id > maxID {
 			maxID = id
@@ -295,26 +308,10 @@ func (p *PGStore) LoadCity(ctx context.Context, sid int32, cityID, playerID int6
 	if err := qrows.Err(); err != nil {
 		return nil, err
 	}
-	rrows, err := tx.Query(ctx, `SELECT tech_cfg_id, level FROM player_research
-		WHERE server_id=$1 AND player_id=$2`, sid, playerID)
-	if err != nil {
+	if err := loadResearchLevels(ctx, tx, sid, c); err != nil {
 		return nil, err
 	}
-	defer rrows.Close()
-	for rrows.Next() {
-		var tid, level int32
-		if err := rrows.Scan(&tid, &level); err != nil {
-			return nil, err
-		}
-		if c.Research == nil {
-			c.Research = make(map[int32]int32)
-		}
-		c.Research[tid] = level
-	}
-	if err := rrows.Err(); err != nil {
-		return nil, err
-	}
-	jrows, err := tx.Query(ctx, `SELECT queue_id, city_id, payload, finish_at, status FROM work_queue
+	jrows, err := tx.Query(ctx, `SELECT queue_id, city_id, payload, start_at, finish_at, status FROM work_queue
 		WHERE server_id=$1 AND player_id=$2 AND queue_type=$3 AND status IN (0,1)
 		ORDER BY finish_at LIMIT 1`, sid, playerID, queueTypeResearch)
 	if err != nil {
@@ -324,9 +321,9 @@ func (p *PGStore) LoadCity(ctx context.Context, sid int32, cityID, playerID int6
 	for jrows.Next() {
 		var id, cityID int64
 		var raw []byte
-		var finish time.Time
+		var start, finish time.Time
 		var st int16
-		if err := jrows.Scan(&id, &cityID, &raw, &finish, &st); err != nil {
+		if err := jrows.Scan(&id, &cityID, &raw, &start, &finish, &st); err != nil {
 			return nil, err
 		}
 		var pl researchPayload
@@ -334,6 +331,9 @@ func (p *PGStore) LoadCity(ctx context.Context, sid int32, cityID, playerID int6
 			return nil, err
 		}
 		c.ResearchJob = &ResearchJob{ID: id, CityID: cityID, TID: pl.TID, Target: pl.Target, Status: QueueStatus(st), FinishAt: finish}
+		if pl.HasStartedAt && start.Before(finish) {
+			c.ResearchJob.StartedAt = start
+		}
 		if id > maxID {
 			maxID = id
 		}
@@ -350,6 +350,24 @@ func (p *PGStore) LoadCity(ctx context.Context, sid int32, cityID, playerID int6
 	return c, nil
 }
 
+func loadResearchLevels(ctx context.Context, tx pgx.Tx, sid int32, c *CityState) error {
+	rows, err := tx.Query(ctx, `SELECT tech_cfg_id, level FROM player_research
+		WHERE server_id=$1 AND player_id=$2`, sid, c.PlayerID)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	c.Research = make(map[int32]int32)
+	for rows.Next() {
+		var tid, level int32
+		if err := rows.Scan(&tid, &level); err != nil {
+			return err
+		}
+		c.Research[tid] = level
+	}
+	return rows.Err()
+}
+
 func activeFinishBySlot(c *CityState) map[string]time.Time {
 	out := make(map[string]time.Time)
 	for _, j := range c.BuildJobs {
@@ -361,6 +379,9 @@ func activeFinishBySlot(c *CityState) map[string]time.Time {
 }
 
 func jobStartAt(cat map[int32]BuildingSpec, job *BuildJob) time.Time {
+	if !job.StartedAt.IsZero() {
+		return job.StartedAt
+	}
 	sp, ok := cat[job.CfgID]
 	if !ok {
 		return job.FinishAt

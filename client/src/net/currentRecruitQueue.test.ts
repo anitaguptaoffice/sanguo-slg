@@ -1,4 +1,4 @@
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import type { GatewayPort } from "./GatewayClient";
 import type { MainCitySession } from "./bootstrapSession";
 import { parseCurrentRecruitQueue, renderCurrentRecruitQueue } from "./currentRecruitQueue";
@@ -55,6 +55,47 @@ it("renders elapsed active and waiting work until an authoritative replacement a
   expect(list.textContent).toBe("募兵队列待同步");
   renderCurrentRecruitQueue(list, { jobs: [], hasMore: false });
   expect(list.textContent).toBe("暂无募兵");
+});
+
+it("displays updated remaining time from the stored finish without assigning troops", () => {
+  const list = document.createElement("ul");
+  const queue = parseCurrentRecruitQueue({ jobs: [active] });
+  renderCurrentRecruitQueue(list, queue, active.finish_at_ms - 61_000);
+  expect(list.textContent).toContain("剩 1:01");
+  renderCurrentRecruitQueue(list, queue, active.finish_at_ms);
+  expect(list.textContent).toContain("训练中 · 等待结算");
+});
+
+it("uses the server's start and clock for stable active meters across time and promotion", () => {
+  const sample = active.finish_at_ms - 30000;
+  const clock = vi.spyOn(performance, "now").mockReturnValue(1000);
+  try {
+    const list = document.createElement("ul");
+    const first = { ...active, start_at_ms: sample - 30000 };
+    const next = { ...waiting, start_at_ms: active.finish_at_ms, finish_at_ms: active.finish_at_ms + 60000 };
+    renderCurrentRecruitQueue(list, parseCurrentRecruitQueue({ jobs: [first, next], server_now_ms: sample }));
+    const original = list.querySelector('[data-queue-id="41"] progress') as HTMLProgressElement;
+    const waitingMeter = list.querySelector('[data-queue-id="42"] progress') as HTMLProgressElement;
+    expect(original.value).toBe(0.5);
+    expect(waitingMeter.hidden).toBe(true);
+    expect(list.textContent).toContain("剩 0:30");
+
+    const saved = parseCurrentRecruitQueue({ jobs: [first, next], server_now_ms: sample });
+    clock.mockReturnValue(11000);
+    renderCurrentRecruitQueue(list, saved);
+    expect(list.querySelector('[data-queue-id="41"] progress')).toBe(original);
+    expect(original.value).toBeCloseTo(2 / 3);
+    expect(list.textContent).toContain("剩 0:20");
+
+    const promoted = { ...next, status: 1, start_at_ms: sample + 10000, finish_at_ms: sample + 70000 };
+    renderCurrentRecruitQueue(list, parseCurrentRecruitQueue({ jobs: [promoted], server_now_ms: sample + 10000 }));
+    expect(original.isConnected).toBe(false);
+    expect(list.querySelector("progress")).toBe(waitingMeter);
+    expect(waitingMeter.hidden).toBe(false);
+    expect(waitingMeter.value).toBe(0);
+  } finally {
+    clock.mockRestore();
+  }
 });
 
 it("keeps the prepared queue section visible without any local or building jobs", () => {

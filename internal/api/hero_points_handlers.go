@@ -32,7 +32,7 @@ func (s *Server) handleAddHeroPoint(ctx context.Context, pkt *commonv1.ClientPac
 	if err != nil {
 		return heroErr(pkt.GetTraceId(), err), nil
 	}
-	data, err := marshal(pointResponse(res))
+	data, err := marshal(s.pointResponse(res))
 	if err != nil {
 		return nil, err
 	}
@@ -61,31 +61,27 @@ func (s *Server) handleClearHeroPoint(ctx context.Context, pkt *commonv1.ClientP
 	if err != nil {
 		return heroErr(pkt.GetTraceId(), err), nil
 	}
-	data, err := marshal(clearPointResponse(res))
+	data, err := marshal(s.clearPointResponse(res))
 	if err != nil {
 		return nil, err
 	}
 	return okResp(pkt.GetTraceId(), data), nil
 }
 
-func pointResponse(res hero.PointResult) *herov1.AddHeroPointResponse {
+func (s *Server) pointResponse(res hero.PointResult) *herov1.AddHeroPointResponse {
 	h := res.Hero
 	return &herov1.AddHeroPointResponse{
 		HeroId: h.HeroID, PotentialRemaining: res.PotentialRemaining,
 		ForceAdd: h.ForceAdd, IntelAdd: h.IntelAdd, PoliticsAdd: h.PoliticsAdd,
-		Attributes: &herov1.HeroAttributes{
-			Force: h.Force, Intel: h.Intel, Politics: h.Politics, Command: h.Command,
-		},
+		Attributes: s.heroAttributes(h, hero.BaseStats{}),
 	}
 }
 
-func clearPointResponse(res hero.PointResult) *herov1.ClearHeroPointResponse {
+func (s *Server) clearPointResponse(res hero.PointResult) *herov1.ClearHeroPointResponse {
 	h := res.Hero
 	return &herov1.ClearHeroPointResponse{
 		HeroId: h.HeroID, PotentialRemaining: res.PotentialRemaining,
 		ForceAdd: h.ForceAdd, IntelAdd: h.IntelAdd, PoliticsAdd: h.PoliticsAdd,
-		Attributes: &herov1.HeroAttributes{
-			Force: h.Force, Intel: h.Intel, Politics: h.Politics, Command: h.Command,
-		},
+		Attributes: s.heroAttributes(h, hero.BaseStats{}),
 	}
 }

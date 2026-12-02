@@ -7,6 +7,7 @@ import (
 
 	militaryv1 "github.com/anitaguptaoffice/sanguo-slg/internal/api/pb/sanguo/military/v1"
 	worldv1 "github.com/anitaguptaoffice/sanguo-slg/internal/api/pb/sanguo/world/v1"
+	"github.com/anitaguptaoffice/sanguo-slg/internal/military/combat"
 	commonv1 "github.com/anitaguptaoffice/sanguo-slg/internal/platform/gateway/pb/sanguo/common/v1"
 	"github.com/anitaguptaoffice/sanguo-slg/internal/world"
 )
@@ -62,6 +63,10 @@ func (s *Server) handleGetWorldViewport(ctx context.Context, pkt *commonv1.Clien
 			wire.ReturnStartAtMs = line.ReturnStartAt.UnixMilli()
 			wire.ReturnFinishAtMs = line.ReturnFinishAt.UnixMilli()
 		}
+		if line.OwnerID == pc.PlayerID {
+			wire.OriginCityId = line.OriginCityID
+			wire.Purpose = int32(line.Purpose)
+		}
 		out.Marches = append(out.Marches, wire)
 	}
 	data, err := marshal(out)
@@ -93,6 +98,15 @@ func (s *Server) handleGetWorldTileDetail(ctx context.Context, pkt *commonv1.Cli
 		GarrisonTier:         worldGarrisonTier(s.world.Wild, tile.Cell),
 		ResourceBonusPercent: worldPrimaryBonus(s.world.Wild, tile.Cell),
 		DistanceFromCapital:  s.distanceFromCapital(ctx, pc, tile.X, tile.Y),
+	}
+	scout, err := combat.LatestScoutReport(ctx, s.PlayersPool(), pc.ServerID, pc.PlayerID, tile.X, tile.Y)
+	if err != nil {
+		return nil, err
+	}
+	if scout != nil {
+		out.RecentScout = &worldv1.WorldTileScoutReport{
+			Tier: int32(scout.Tier), Detail: string(scout.Detail), CreatedAtMs: scout.CreatedAt.UnixMilli(),
+		}
 	}
 	data, err := marshal(out)
 	if err != nil {
@@ -135,15 +149,15 @@ func worldTileActions(viewerID int64, tile world.TileView) []string {
 		if tile.OwnerPlayerID == viewerID {
 			return []string{"进入主城"}
 		}
-		return []string{"查看详情"}
+		return []string{"查看详情", "侦察"}
 	}
 	if tile.OwnerPlayerID == viewerID && tile.OwnerCityID != 0 {
-		return []string{"查看详情", "派遣驻军", "采集寻宝", "放弃野地"}
+		return []string{"查看详情", "采集寻宝", "放弃野地"}
 	}
 	if tile.NpcKind == 1 {
-		return []string{"查看详情", "讨伐掠夺"}
+		return []string{"查看详情", "讨伐掠夺", "侦察"}
 	}
-	return []string{"查看详情", "占领", "掠夺"}
+	return []string{"查看详情", "占领", "掠夺", "侦察"}
 }
 
 func worldGarrisonTier(cfg *world.WildConfig, cell world.Cell) int32 {
@@ -225,19 +239,52 @@ func (s *Server) handleListOwnedFields(ctx context.Context, pkt *commonv1.Client
 	if err != nil {
 		return nil, err
 	}
-	out := &worldv1.ListOwnedFieldsResponse{Fields: make([]*worldv1.WorldOwnedField, 0, len(tiles))}
+	out := &worldv1.ListOwnedFieldsResponse{
+		Fields: make([]*worldv1.WorldOwnedField, 0, len(tiles)), FieldLimit: int32(s.ownedFieldLimit(req.GetCityId())),
+	}
+	if s.world.Gathers != nil {
+		out.GatherFoodCost = fieldGatherFoodCost
+		out.GatherDurationSec = int64(s.world.Gathers.Duration.Seconds())
+	}
 	for _, tile := range tiles {
-		out.Fields = append(out.Fields, &worldv1.WorldOwnedField{
+		field := &worldv1.WorldOwnedField{
 			X: int32(tile.X), Y: int32(tile.Y), Terrain: int32(tile.Terrain), Level: int32(tile.Level),
 			Name:         world.TerrainName(tile.Terrain) + " Lv" + strconv.Itoa(int(tile.Level)),
 			BonusPercent: worldPrimaryBonus(s.world.Wild, tile.Cell),
-		})
+		}
+		for index, amount := range fieldProductionBonuses(s.world.Wild, tile.Terrain) {
+			if amount != 0 {
+				field.ProductionBonuses = append(field.ProductionBonuses, &worldv1.WorldFieldBonus{
+					Resource: [...]string{"food", "wood", "stone", "iron"}[index], Percent: int32(amount),
+				})
+			}
+		}
+		out.Fields = append(out.Fields, field)
 	}
 	data, err := marshal(out)
 	if err != nil {
 		return nil, err
 	}
 	return okResp(pkt.GetTraceId(), data), nil
+}
+
+func (s *Server) ownedFieldLimit(cityID int64) int {
+	if s.domestic != nil {
+		if city, err := s.domestic.SnapshotCity(cityID); err == nil && city != nil {
+			if hall := city.Buildings["hall"]; hall != nil && hall.Level > 0 {
+				return int(hall.Level)
+			}
+		}
+	}
+	return 1
+}
+
+func fieldProductionBonuses(config *world.WildConfig, terrain world.Terrain) [4]int64 {
+	if config == nil || config.Terrain(terrain) == nil {
+		return [4]int64{}
+	}
+	bonus := config.Terrain(terrain).BonusPercent
+	return [4]int64{bonus.Food, bonus.Wood, bonus.Stone, bonus.Iron}
 }
 
 func (s *Server) handleAbandonField(ctx context.Context, pkt *commonv1.ClientPacket) (*commonv1.ServerPacket, error) {
@@ -279,14 +326,9 @@ func (s *Server) ownedFieldBonus(ctx context.Context, sid int32, cityID int64) [
 		return bonus
 	}
 	for _, field := range fields {
-		terrain := s.world.Wild.Terrain(field.Terrain)
-		if terrain == nil {
-			continue
+		for index, amount := range fieldProductionBonuses(s.world.Wild, field.Terrain) {
+			bonus[index] += amount
 		}
-		bonus[0] += terrain.BonusPercent.Food
-		bonus[1] += terrain.BonusPercent.Wood
-		bonus[2] += terrain.BonusPercent.Stone
-		bonus[3] += terrain.BonusPercent.Iron
 	}
 	return bonus
 }

@@ -40,7 +40,7 @@ describe("QueuePanels", () => {
     const now = Date.now();
     const session = baseSession();
     session.buildings = [
-      { slot_key: "farm", level: 2, upgrade_finish_at_ms: now + 120_000 },
+      { slot_key: "farm", level: 2, upgrade_started_at_ms: now - 10_000, upgrade_finish_at_ms: now + 120_000 },
       { slot_key: "hall", level: 1, upgrade_finish_at_ms: now + 60_000 },
     ];
     const gateway = { getCityState: vi.fn(), getBoundServerId: vi.fn() } as unknown as GatewayPort;
@@ -391,7 +391,8 @@ describe("QueuePanels", () => {
     expect(row?.classList.contains(QUEUE_PANEL_ANCHOR_CLASS)).toBe(true);
     expect(row?.classList.contains(QUEUE_BUILD_ROW_SELECTED_CLASS)).toBe(true);
     expect(row?.classList.contains(QUEUE_BUILD_SLOT_MUTUAL_HIGHLIGHT_CLASS)).toBe(true);
-    expect(row?.querySelector(".queue-row-progress-fill")).toBeTruthy();
+    expect(row?.querySelector(".queue-row-countdown")).toBeTruthy();
+    expect(row?.querySelector(".queue-row-progress-fill")).toBeNull();
   });
 
   it("shows daily next link on recruit row when daily_train_1 is in progress", () => {

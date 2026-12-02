@@ -104,6 +104,7 @@ type BuildJob struct {
 	Slot          string
 	CfgID, Target int32
 	Status        QueueStatus
+	StartedAt     time.Time
 	FinishAt      time.Time
 }
 type CityState struct {
@@ -133,6 +134,7 @@ type CityState struct {
 }
 type UpgradeResult struct {
 	JobID      int64
+	StartedAt  time.Time
 	FinishAt   time.Time
 	Wallet     Resources
 	InProgress bool
@@ -204,7 +206,7 @@ func (h *Hub) DemolishBuilding(ctx context.Context, cityID int64, slot string) (
 
 func mainHallLvl(c *CityState) int32 {
 	for _, b := range c.Buildings {
-		if b.CfgID == mainHallID {
+		if b != nil && b.CfgID == mainHallID {
 			return b.Level
 		}
 	}
@@ -237,36 +239,8 @@ func settleProductionWithBonus(c *CityState, cat map[int32]BuildingSpec, now tim
 		return
 	}
 	mh := mainHallLvl(c)
-	bonus := 1.0
-	if mh > 1 {
-		bonus += prodBonus * float64(mh-1)
-	}
-	cap := int64(whCapBase) + whCapPerLvl*int64(mh) + StorehouseCapacityBonus(StorehouseLevel(c))
-	if pct := TechnicBonus(c, "storage_pct"); pct > 0 {
-		cap = cap * (100 + pct) / 100
-	}
-	var earned [4]big.Int
-	for _, inst := range c.Buildings {
-		sp, ok := cat[inst.CfgID]
-		if !ok || sp.ProdPerHour < 1 || inst.Level < 1 || sp.ProdRes < 0 || sp.ProdRes >= 4 {
-			continue
-		}
-		// Preserve the existing per-building hourly formula; accumulate its integer
-		// result exactly, even when rates or elapsed products exceed int64.
-		rate, _ := new(big.Float).SetFloat64(math.Floor(float64(sp.ProdPerHour) * float64(inst.Level) * bonus)).Int(nil)
-		earned[sp.ProdRes].Add(&earned[sp.ProdRes], rate)
-	}
-	workRate := EffectiveWorkRate(c)
-	for i := range earned {
-		if fieldBonus[i] > 0 {
-			earned[i].Mul(&earned[i], big.NewInt(100+fieldBonus[i]))
-			earned[i].Quo(&earned[i], big.NewInt(100))
-		}
-		if workRate < 100 {
-			earned[i].Mul(&earned[i], big.NewInt(int64(workRate)))
-			earned[i].Quo(&earned[i], big.NewInt(100))
-		}
-	}
+	cap := productionStorageCapacity(c)
+	earned := hourlyProduction(c, cat, mh, fieldBonus)
 	elapsed, denominator := big.NewInt(int64(el)), big.NewInt(int64(time.Hour))
 	wallet := []*int64{&c.Wallet.Food, &c.Wallet.Wood, &c.Wallet.Stone, &c.Wallet.Iron}
 	for i, balance := range wallet {
@@ -286,6 +260,38 @@ func settleProductionWithBonus(c *CityState, cat map[int32]BuildingSpec, now tim
 		}
 	}
 	c.LastSettleAt = now
+}
+
+func hourlyProduction(c *CityState, cat map[int32]BuildingSpec, hallLevel int32, resourceBonus [4]int64) [4]big.Int {
+	bonus := 1.0
+	if hallLevel > 1 {
+		bonus += prodBonus * float64(hallLevel-1)
+	}
+	var rates [4]big.Int
+	for _, inst := range c.Buildings {
+		if inst == nil {
+			continue
+		}
+		sp, ok := cat[inst.CfgID]
+		if !ok || sp.ProdPerHour < 1 || inst.Level < 1 || sp.ProdRes < 0 || sp.ProdRes >= 4 {
+			continue
+		}
+		// Preserve the floor for each building and accumulate exactly before applying city modifiers.
+		rate, _ := new(big.Float).SetFloat64(math.Floor(float64(sp.ProdPerHour) * float64(inst.Level) * bonus)).Int(nil)
+		rates[sp.ProdRes].Add(&rates[sp.ProdRes], rate)
+	}
+	workRate := EffectiveWorkRate(c)
+	for i := range rates {
+		if resourceBonus[i] > 0 {
+			rates[i].Mul(&rates[i], big.NewInt(100+resourceBonus[i]))
+			rates[i].Quo(&rates[i], big.NewInt(100))
+		}
+		if workRate < 100 {
+			rates[i].Mul(&rates[i], big.NewInt(int64(workRate)))
+			rates[i].Quo(&rates[i], big.NewInt(100))
+		}
+	}
+	return rates
 }
 
 func slotB(c *CityState, slot string) *BuildingInstance {
@@ -423,6 +429,7 @@ func startUpgradeWithAllocator(c *CityState, cat map[int32]BuildingSpec, now tim
 	}
 	if active < buildSlots {
 		job.Status = QueueActive
+		job.StartedAt = now
 		job.FinishAt = now.Add(dur)
 	} else {
 		if last.Before(now) {
@@ -431,7 +438,7 @@ func startUpgradeWithAllocator(c *CityState, cat map[int32]BuildingSpec, now tim
 		job.FinishAt = last.Add(dur)
 	}
 	c.BuildJobs = append(c.BuildJobs, job)
-	return UpgradeResult{job.ID, job.FinishAt, c.Wallet, job.Status == QueueActive}, job, nil
+	return UpgradeResult{JobID: job.ID, StartedAt: job.StartedAt, FinishAt: job.FinishAt, Wallet: c.Wallet, InProgress: job.Status == QueueActive}, job, nil
 }
 
 func completeBuild(c *CityState, cat map[int32]BuildingSpec, jobID int64, now time.Time) (*BuildJob, error) {
@@ -473,6 +480,7 @@ func completeBuild(c *CityState, cat map[int32]BuildingSpec, jobID int64, now ti
 			continue
 		}
 		j.Status = QueueActive
+		j.StartedAt = now
 		j.FinishAt = now.Add(upDurFor(c, sp, j.Target))
 		return j, nil
 	}
@@ -534,23 +542,43 @@ func (h *Hub) settle(ctx context.Context, c *CityState) {
 	if h.fieldBonus != nil {
 		bonus = h.fieldBonus(ctx, h.serverID, c.ID)
 	}
-	bonus[0] += TechnicBonus(c, "food_pct")
-	bonus[1] += TechnicBonus(c, "wood_pct")
-	bonus[2] += TechnicBonus(c, "stone_pct")
-	bonus[3] += TechnicBonus(c, "iron_pct")
-	prod := c.OfficeProdPct
-	if prod > 0 {
-		for i := range bonus {
-			bonus[i] += prod
-		}
-	}
 	troops := int64(0)
 	if h.troops != nil {
 		troops = h.troops(c.ID)
 	}
 	now := h.now()
 	settleCivic(c, now, troops)
-	settleProductionWithBonus(c, h.cat, now, bonus)
+	settleProductionWithBonus(c, h.cat, now, productionBonuses(c, bonus))
+}
+
+func productionBonuses(c *CityState, bonus [4]int64) [4]int64 {
+	bonus[0] += TechnicBonus(c, "food_pct")
+	bonus[1] += TechnicBonus(c, "wood_pct")
+	bonus[2] += TechnicBonus(c, "stone_pct")
+	bonus[3] += TechnicBonus(c, "iron_pct")
+	if c.OfficeProdPct > 0 {
+		for i := range bonus {
+			bonus[i] += c.OfficeProdPct
+		}
+	}
+	return bonus
+}
+
+// ProductionRatesPerHour returns hourly output for a city snapshot, before storage limits and troop upkeep.
+func (h *Hub) ProductionRatesPerHour(c *CityState, fieldBonus [4]int64) Resources {
+	if c == nil {
+		return Resources{}
+	}
+	rates := hourlyProduction(c, h.cat, mainHallLvl(c), productionBonuses(c, fieldBonus))
+	var result [4]int64
+	for i := range rates {
+		if rates[i].IsInt64() {
+			result[i] = rates[i].Int64()
+		} else {
+			result[i] = math.MaxInt64
+		}
+	}
+	return Resources{Food: result[0], Wood: result[1], Stone: result[2], Iron: result[3]}
 }
 
 func NewHub(now func() time.Time) *Hub {
@@ -673,6 +701,9 @@ func (h *Hub) rescheduleJobsLocked(cityID int64, c *CityState) {
 			h.sched.add(j.FinishAt, func() { h.onDone(cityID, j.ID) })
 		}
 	}
+	if job := c.ResearchJob; job != nil && job.CityID == cityID && job.Status == QueueActive {
+		h.sched.add(job.FinishAt, func() { h.onResearchDone(cityID, job.ID) })
+	}
 }
 
 func (h *Hub) persistCity(cityID int64) {
@@ -728,9 +759,15 @@ func HasPendingBuildJob(c *CityState) bool {
 	return pickBuildSpeedupTarget(c) != nil
 }
 
-// ActiveUpgradeFinishBySlot maps slot_key to finish time for active build jobs.
-func ActiveUpgradeFinishBySlot(c *CityState) map[string]time.Time {
-	return activeFinishBySlot(c)
+// ActiveUpgradeBySlot indexes active build jobs from a city snapshot.
+func ActiveUpgradeBySlot(c *CityState) map[string]*BuildJob {
+	active := make(map[string]*BuildJob)
+	for _, job := range c.BuildJobs {
+		if job.Status == QueueActive {
+			active[job.Slot] = job
+		}
+	}
+	return active
 }
 
 func pickBuildSpeedupTarget(c *CityState) *BuildJob {

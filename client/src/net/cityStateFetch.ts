@@ -8,6 +8,7 @@ export type CityStateSnapshot = {
   production_rates?: ResourceWallet;
   garrison?: unknown;
   recruit_queue?: unknown;
+  march_planning?: unknown;
 };
 
 /** GetCityState 单飞：同一 city 在 in-flight 期间复用同一 Promise。 */

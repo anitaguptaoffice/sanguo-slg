@@ -43,7 +43,8 @@ describe("appendHudResourceStrip", () => {
     expect(hud.querySelector('[data-role="hud-production-rates"]')).toBeNull();
     const strip = hud.querySelector('[data-role="hud-resources"]') as HTMLElement;
     const sweep = strip.querySelector('[data-role="hud-resource-sweep"]');
-    expect(sweep?.textContent).toContain("粮 100 +120/h");
+    expect(sweep?.querySelector('[data-resource-breakdown="food"] strong')?.textContent).toBe("100");
+    expect(sweep?.querySelector('[data-resource-breakdown="food"] .hud-resource-income')?.textContent).toBe("+120 / 小时");
     expect(strip.getAttribute("title")).toContain("木 2,000 +100/h");
     expect(strip.tabIndex).toBe(0);
   });
@@ -51,9 +52,8 @@ describe("appendHudResourceStrip", () => {
   it("degrades sweep to balances when production_rates missing", () => {
     const strip = document.createElement("span");
     wireHudResourceSweep(strip, undefined, { food: 50, wood: 1 });
-    expect(strip.querySelector('[data-role="hud-resource-sweep"]')?.textContent).toBe(
-      "粮 50 · 木 1 · 铁 0 · 石 0",
-    );
+    expect(strip.querySelector('[data-resource-breakdown="food"] strong')?.textContent).toBe("50");
+    expect(strip.querySelector(".hud-resource-income")).toBeNull();
   });
 
   it("restores click-expanded state after HUD rebuild (CLIENT-148)", () => {
@@ -68,7 +68,7 @@ describe("appendHudResourceStrip", () => {
     expect(readHudResourceStripExpanded(hud)).toBe(false);
     restoreHudResourceStripExpanded(hud, true);
     expect(readHudResourceStripExpanded(hud)).toBe(true);
-    expect(hud.querySelector('[data-role="hud-resource-sweep"]')?.textContent).toContain("粮 99");
+    expect(hud.querySelector('[data-resource-breakdown="food"] strong')?.textContent).toBe("99");
   });
 
   it("falls back to label text when icons missing", () => {

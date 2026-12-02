@@ -78,9 +78,10 @@ type PlayerHeroSummary struct {
 	TemplateCfgId int32                  `protobuf:"varint,2,opt,name=template_cfg_id,json=templateCfgId,proto3" json:"template_cfg_id,omitempty"`
 	Level         int32                  `protobuf:"varint,3,opt,name=level,proto3" json:"level,omitempty"`
 	Loyalty       int32                  `protobuf:"varint,4,opt,name=loyalty,proto3" json:"loyalty,omitempty"`
-	// 将领状态：1=空闲 2=驻守 3=出征 5=城主（与 internal/hero/types.go 对齐；未下发时客户端按未知处理）。
-	Status        int32 `protobuf:"varint,5,opt,name=status,proto3" json:"status,omitempty"`
-	IsMonarch     bool  `protobuf:"varint,6,opt,name=is_monarch,json=isMonarch,proto3" json:"is_monarch,omitempty"`
+	Status        int32                  `protobuf:"varint,5,opt,name=status,proto3" json:"status,omitempty"`
+	IsMonarch     bool                   `protobuf:"varint,6,opt,name=is_monarch,json=isMonarch,proto3" json:"is_monarch,omitempty"`
+	TemplateName  string                 `protobuf:"bytes,7,opt,name=template_name,json=templateName,proto3" json:"template_name,omitempty"`
+	Attributes    *HeroAttributes        `protobuf:"bytes,8,opt,name=attributes,proto3" json:"attributes,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -155,6 +156,20 @@ func (x *PlayerHeroSummary) GetIsMonarch() bool {
 		return x.IsMonarch
 	}
 	return false
+}
+
+func (x *PlayerHeroSummary) GetTemplateName() string {
+	if x != nil {
+		return x.TemplateName
+	}
+	return ""
+}
+
+func (x *PlayerHeroSummary) GetAttributes() *HeroAttributes {
+	if x != nil {
+		return x.Attributes
+	}
+	return nil
 }
 
 type ListPlayerHeroesRequest struct {
@@ -327,6 +342,7 @@ type HeroAttributes struct {
 	Intel         int32                  `protobuf:"varint,2,opt,name=intel,proto3" json:"intel,omitempty"`
 	Politics      int32                  `protobuf:"varint,3,opt,name=politics,proto3" json:"politics,omitempty"`
 	Command       int32                  `protobuf:"varint,4,opt,name=command,proto3" json:"command,omitempty"`
+	FieldBonuses  *HeroFieldBonuses      `protobuf:"bytes,5,opt,name=field_bonuses,json=fieldBonuses,proto3" json:"field_bonuses,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -387,6 +403,13 @@ func (x *HeroAttributes) GetCommand() int32 {
 		return x.Command
 	}
 	return 0
+}
+
+func (x *HeroAttributes) GetFieldBonuses() *HeroFieldBonuses {
+	if x != nil {
+		return x.FieldBonuses
+	}
+	return nil
 }
 
 type GetHeroDetailResponse struct {
@@ -5454,11 +5477,72 @@ func (x *TrainMountResponse) GetGold() int64 {
 	return 0
 }
 
+// Effective lead stats and hero-only battle bonuses in basis points.
+type HeroFieldBonuses struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Command       int32                  `protobuf:"varint,1,opt,name=command,proto3" json:"command,omitempty"`
+	AttackBps     int64                  `protobuf:"varint,2,opt,name=attack_bps,json=attackBps,proto3" json:"attack_bps,omitempty"`
+	DefenseBps    int64                  `protobuf:"varint,3,opt,name=defense_bps,json=defenseBps,proto3" json:"defense_bps,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *HeroFieldBonuses) Reset() {
+	*x = HeroFieldBonuses{}
+	mi := &file_sanguo_hero_v1_hero_proto_msgTypes[83]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *HeroFieldBonuses) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*HeroFieldBonuses) ProtoMessage() {}
+
+func (x *HeroFieldBonuses) ProtoReflect() protoreflect.Message {
+	mi := &file_sanguo_hero_v1_hero_proto_msgTypes[83]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use HeroFieldBonuses.ProtoReflect.Descriptor instead.
+func (*HeroFieldBonuses) Descriptor() ([]byte, []int) {
+	return file_sanguo_hero_v1_hero_proto_rawDescGZIP(), []int{83}
+}
+
+func (x *HeroFieldBonuses) GetCommand() int32 {
+	if x != nil {
+		return x.Command
+	}
+	return 0
+}
+
+func (x *HeroFieldBonuses) GetAttackBps() int64 {
+	if x != nil {
+		return x.AttackBps
+	}
+	return 0
+}
+
+func (x *HeroFieldBonuses) GetDefenseBps() int64 {
+	if x != nil {
+		return x.DefenseBps
+	}
+	return 0
+}
+
 var File_sanguo_hero_v1_hero_proto protoreflect.FileDescriptor
 
 const file_sanguo_hero_v1_hero_proto_rawDesc = "" +
 	"\n" +
-	"\x19sanguo/hero/v1/hero.proto\x12\x0esanguo.hero.v1\x1a\x1csanguo/common/v1/types.proto\"\xbb\x01\n" +
+	"\x19sanguo/hero/v1/hero.proto\x12\x0esanguo.hero.v1\x1a\x1csanguo/common/v1/types.proto\"\xa0\x02\n" +
 	"\x11PlayerHeroSummary\x12\x17\n" +
 	"\ahero_id\x18\x01 \x01(\x03R\x06heroId\x12&\n" +
 	"\x0ftemplate_cfg_id\x18\x02 \x01(\x05R\rtemplateCfgId\x12\x14\n" +
@@ -5466,7 +5550,11 @@ const file_sanguo_hero_v1_hero_proto_rawDesc = "" +
 	"\aloyalty\x18\x04 \x01(\x05R\aloyalty\x12\x16\n" +
 	"\x06status\x18\x05 \x01(\x05R\x06status\x12\x1d\n" +
 	"\n" +
-	"is_monarch\x18\x06 \x01(\bR\tisMonarch\"t\n" +
+	"is_monarch\x18\x06 \x01(\bR\tisMonarch\x12#\n" +
+	"\rtemplate_name\x18\a \x01(\tR\ftemplateName\x12>\n" +
+	"\n" +
+	"attributes\x18\b \x01(\v2\x1e.sanguo.hero.v1.HeroAttributesR\n" +
+	"attributes\"t\n" +
 	"\x17ListPlayerHeroesRequest\x12\x1b\n" +
 	"\tserver_id\x18\x01 \x01(\x05R\bserverId\x12\x1b\n" +
 	"\tpage_size\x18\x02 \x01(\x05R\bpageSize\x12\x1f\n" +
@@ -5478,12 +5566,13 @@ const file_sanguo_hero_v1_hero_proto_rawDesc = "" +
 	"totalCount\"L\n" +
 	"\x14GetHeroDetailRequest\x12\x1b\n" +
 	"\tserver_id\x18\x01 \x01(\x05R\bserverId\x12\x17\n" +
-	"\ahero_id\x18\x02 \x01(\x03R\x06heroId\"r\n" +
+	"\ahero_id\x18\x02 \x01(\x03R\x06heroId\"\xb9\x01\n" +
 	"\x0eHeroAttributes\x12\x14\n" +
 	"\x05force\x18\x01 \x01(\x05R\x05force\x12\x14\n" +
 	"\x05intel\x18\x02 \x01(\x05R\x05intel\x12\x1a\n" +
 	"\bpolitics\x18\x03 \x01(\x05R\bpolitics\x12\x18\n" +
-	"\acommand\x18\x04 \x01(\x05R\acommand\"\xa1\x04\n" +
+	"\acommand\x18\x04 \x01(\x05R\acommand\x12E\n" +
+	"\rfield_bonuses\x18\x05 \x01(\v2 .sanguo.hero.v1.HeroFieldBonusesR\ffieldBonuses\"\xa1\x04\n" +
 	"\x15GetHeroDetailResponse\x12\x17\n" +
 	"\ahero_id\x18\x01 \x01(\x03R\x06heroId\x12&\n" +
 	"\x0ftemplate_cfg_id\x18\x02 \x01(\x05R\rtemplateCfgId\x12#\n" +
@@ -5882,11 +5971,17 @@ const file_sanguo_hero_v1_hero_proto_rawDesc = "" +
 	"\fequipment_id\x18\x03 \x01(\x03R\vequipmentId\"e\n" +
 	"\x12TrainMountResponse\x12;\n" +
 	"\tequipment\x18\x01 \x01(\v2\x1d.sanguo.hero.v1.EquipmentViewR\tequipment\x12\x12\n" +
-	"\x04gold\x18\x02 \x01(\x03R\x04gold*]\n" +
+	"\x04gold\x18\x02 \x01(\x03R\x04gold\"l\n" +
+	"\x10HeroFieldBonuses\x12\x18\n" +
+	"\acommand\x18\x01 \x01(\x05R\acommand\x12\x1d\n" +
+	"\n" +
+	"attack_bps\x18\x02 \x01(\x03R\tattackBps\x12\x1f\n" +
+	"\vdefense_bps\x18\x03 \x01(\x03R\n" +
+	"defenseBps*]\n" +
 	"\x0fLargessGiftKind\x12\x1c\n" +
 	"\x18LARGESS_GIFT_UNSPECIFIED\x10\x00\x12\x15\n" +
 	"\x11LARGESS_GIFT_GOLD\x10\x01\x12\x15\n" +
-	"\x11LARGESS_GIFT_ITEM\x10\x02BHZFgithub.com/anitaguptaoffice/sanguo-slg/client/pb/sanguo/hero/v1;herov1b\x06proto3"
+	"\x11LARGESS_GIFT_ITEM\x10\x02BNZLgithub.com/anitaguptaoffice/sanguo-slg/internal/api/pb/sanguo/hero/v1;herov1b\x06proto3"
 
 var (
 	file_sanguo_hero_v1_hero_proto_rawDescOnce sync.Once
@@ -5901,7 +5996,7 @@ func file_sanguo_hero_v1_hero_proto_rawDescGZIP() []byte {
 }
 
 var file_sanguo_hero_v1_hero_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_sanguo_hero_v1_hero_proto_msgTypes = make([]protoimpl.MessageInfo, 83)
+var file_sanguo_hero_v1_hero_proto_msgTypes = make([]protoimpl.MessageInfo, 84)
 var file_sanguo_hero_v1_hero_proto_goTypes = []any{
 	(LargessGiftKind)(0),                       // 0: sanguo.hero.v1.LargessGiftKind
 	(*PlayerHeroSummary)(nil),                  // 1: sanguo.hero.v1.PlayerHeroSummary
@@ -5987,42 +6082,45 @@ var file_sanguo_hero_v1_hero_proto_goTypes = []any{
 	(*UnequipItemResponse)(nil),                // 81: sanguo.hero.v1.UnequipItemResponse
 	(*TrainMountRequest)(nil),                  // 82: sanguo.hero.v1.TrainMountRequest
 	(*TrainMountResponse)(nil),                 // 83: sanguo.hero.v1.TrainMountResponse
-	(*v1.ResourceWallet)(nil),                  // 84: sanguo.common.v1.ResourceWallet
-	(*v1.RewardItem)(nil),                      // 85: sanguo.common.v1.RewardItem
+	(*HeroFieldBonuses)(nil),                   // 84: sanguo.hero.v1.HeroFieldBonuses
+	(*v1.ResourceWallet)(nil),                  // 85: sanguo.common.v1.ResourceWallet
+	(*v1.RewardItem)(nil),                      // 86: sanguo.common.v1.RewardItem
 }
 var file_sanguo_hero_v1_hero_proto_depIdxs = []int32{
-	1,  // 0: sanguo.hero.v1.ListPlayerHeroesResponse.heroes:type_name -> sanguo.hero.v1.PlayerHeroSummary
-	5,  // 1: sanguo.hero.v1.GetHeroDetailResponse.attributes:type_name -> sanguo.hero.v1.HeroAttributes
-	5,  // 2: sanguo.hero.v1.UpgradeHeroResponse.attributes:type_name -> sanguo.hero.v1.HeroAttributes
-	5,  // 3: sanguo.hero.v1.AddHeroPointResponse.attributes:type_name -> sanguo.hero.v1.HeroAttributes
-	5,  // 4: sanguo.hero.v1.ClearHeroPointResponse.attributes:type_name -> sanguo.hero.v1.HeroAttributes
-	84, // 5: sanguo.hero.v1.RecruitTemplatePreview.recruit_cost:type_name -> sanguo.common.v1.ResourceWallet
-	85, // 6: sanguo.hero.v1.RecruitTemplatePreview.recruit_item:type_name -> sanguo.common.v1.RewardItem
-	15, // 7: sanguo.hero.v1.ListRecruitTemplatesResponse.templates:type_name -> sanguo.hero.v1.RecruitTemplatePreview
-	5,  // 8: sanguo.hero.v1.HotelRecruitCandidate.attributes:type_name -> sanguo.hero.v1.HeroAttributes
-	18, // 9: sanguo.hero.v1.ListHotelRecruitCandidatesResponse.candidates:type_name -> sanguo.hero.v1.HotelRecruitCandidate
-	18, // 10: sanguo.hero.v1.RefreshHotelRecruitPoolResponse.candidates:type_name -> sanguo.hero.v1.HotelRecruitCandidate
-	0,  // 11: sanguo.hero.v1.LargessHeroRequest.gift_kind:type_name -> sanguo.hero.v1.LargessGiftKind
-	5,  // 12: sanguo.hero.v1.CaptiveHeroSummary.attributes:type_name -> sanguo.hero.v1.HeroAttributes
-	33, // 13: sanguo.hero.v1.ListCaptiveHeroesResponse.captives:type_name -> sanguo.hero.v1.CaptiveHeroSummary
-	36, // 14: sanguo.hero.v1.TrySummonCaptiveResponse.items:type_name -> sanguo.hero.v1.SummonCostItem
-	5,  // 15: sanguo.hero.v1.ComingHeroSummary.attributes:type_name -> sanguo.hero.v1.HeroAttributes
-	43, // 16: sanguo.hero.v1.ListComingHeroesResponse.coming:type_name -> sanguo.hero.v1.ComingHeroSummary
-	52, // 17: sanguo.hero.v1.ListPersuadeTargetsResponse.targets:type_name -> sanguo.hero.v1.PersuadeTargetSummary
-	5,  // 18: sanguo.hero.v1.EquipmentView.attrs:type_name -> sanguo.hero.v1.HeroAttributes
-	69, // 19: sanguo.hero.v1.GetHeroEquipmentResponse.equipped:type_name -> sanguo.hero.v1.EquipmentView
-	69, // 20: sanguo.hero.v1.GetHeroEquipmentResponse.inventory:type_name -> sanguo.hero.v1.EquipmentView
-	69, // 21: sanguo.hero.v1.ForgeEquipmentResponse.equipment:type_name -> sanguo.hero.v1.EquipmentView
-	69, // 22: sanguo.hero.v1.EnhanceEquipmentResponse.equipment:type_name -> sanguo.hero.v1.EquipmentView
-	69, // 23: sanguo.hero.v1.SocketGemResponse.equipment:type_name -> sanguo.hero.v1.EquipmentView
-	69, // 24: sanguo.hero.v1.EquipItemResponse.equipped:type_name -> sanguo.hero.v1.EquipmentView
-	69, // 25: sanguo.hero.v1.UnequipItemResponse.equipped:type_name -> sanguo.hero.v1.EquipmentView
-	69, // 26: sanguo.hero.v1.TrainMountResponse.equipment:type_name -> sanguo.hero.v1.EquipmentView
-	27, // [27:27] is the sub-list for method output_type
-	27, // [27:27] is the sub-list for method input_type
-	27, // [27:27] is the sub-list for extension type_name
-	27, // [27:27] is the sub-list for extension extendee
-	0,  // [0:27] is the sub-list for field type_name
+	5,  // 0: sanguo.hero.v1.PlayerHeroSummary.attributes:type_name -> sanguo.hero.v1.HeroAttributes
+	1,  // 1: sanguo.hero.v1.ListPlayerHeroesResponse.heroes:type_name -> sanguo.hero.v1.PlayerHeroSummary
+	84, // 2: sanguo.hero.v1.HeroAttributes.field_bonuses:type_name -> sanguo.hero.v1.HeroFieldBonuses
+	5,  // 3: sanguo.hero.v1.GetHeroDetailResponse.attributes:type_name -> sanguo.hero.v1.HeroAttributes
+	5,  // 4: sanguo.hero.v1.UpgradeHeroResponse.attributes:type_name -> sanguo.hero.v1.HeroAttributes
+	5,  // 5: sanguo.hero.v1.AddHeroPointResponse.attributes:type_name -> sanguo.hero.v1.HeroAttributes
+	5,  // 6: sanguo.hero.v1.ClearHeroPointResponse.attributes:type_name -> sanguo.hero.v1.HeroAttributes
+	85, // 7: sanguo.hero.v1.RecruitTemplatePreview.recruit_cost:type_name -> sanguo.common.v1.ResourceWallet
+	86, // 8: sanguo.hero.v1.RecruitTemplatePreview.recruit_item:type_name -> sanguo.common.v1.RewardItem
+	15, // 9: sanguo.hero.v1.ListRecruitTemplatesResponse.templates:type_name -> sanguo.hero.v1.RecruitTemplatePreview
+	5,  // 10: sanguo.hero.v1.HotelRecruitCandidate.attributes:type_name -> sanguo.hero.v1.HeroAttributes
+	18, // 11: sanguo.hero.v1.ListHotelRecruitCandidatesResponse.candidates:type_name -> sanguo.hero.v1.HotelRecruitCandidate
+	18, // 12: sanguo.hero.v1.RefreshHotelRecruitPoolResponse.candidates:type_name -> sanguo.hero.v1.HotelRecruitCandidate
+	0,  // 13: sanguo.hero.v1.LargessHeroRequest.gift_kind:type_name -> sanguo.hero.v1.LargessGiftKind
+	5,  // 14: sanguo.hero.v1.CaptiveHeroSummary.attributes:type_name -> sanguo.hero.v1.HeroAttributes
+	33, // 15: sanguo.hero.v1.ListCaptiveHeroesResponse.captives:type_name -> sanguo.hero.v1.CaptiveHeroSummary
+	36, // 16: sanguo.hero.v1.TrySummonCaptiveResponse.items:type_name -> sanguo.hero.v1.SummonCostItem
+	5,  // 17: sanguo.hero.v1.ComingHeroSummary.attributes:type_name -> sanguo.hero.v1.HeroAttributes
+	43, // 18: sanguo.hero.v1.ListComingHeroesResponse.coming:type_name -> sanguo.hero.v1.ComingHeroSummary
+	52, // 19: sanguo.hero.v1.ListPersuadeTargetsResponse.targets:type_name -> sanguo.hero.v1.PersuadeTargetSummary
+	5,  // 20: sanguo.hero.v1.EquipmentView.attrs:type_name -> sanguo.hero.v1.HeroAttributes
+	69, // 21: sanguo.hero.v1.GetHeroEquipmentResponse.equipped:type_name -> sanguo.hero.v1.EquipmentView
+	69, // 22: sanguo.hero.v1.GetHeroEquipmentResponse.inventory:type_name -> sanguo.hero.v1.EquipmentView
+	69, // 23: sanguo.hero.v1.ForgeEquipmentResponse.equipment:type_name -> sanguo.hero.v1.EquipmentView
+	69, // 24: sanguo.hero.v1.EnhanceEquipmentResponse.equipment:type_name -> sanguo.hero.v1.EquipmentView
+	69, // 25: sanguo.hero.v1.SocketGemResponse.equipment:type_name -> sanguo.hero.v1.EquipmentView
+	69, // 26: sanguo.hero.v1.EquipItemResponse.equipped:type_name -> sanguo.hero.v1.EquipmentView
+	69, // 27: sanguo.hero.v1.UnequipItemResponse.equipped:type_name -> sanguo.hero.v1.EquipmentView
+	69, // 28: sanguo.hero.v1.TrainMountResponse.equipment:type_name -> sanguo.hero.v1.EquipmentView
+	29, // [29:29] is the sub-list for method output_type
+	29, // [29:29] is the sub-list for method input_type
+	29, // [29:29] is the sub-list for extension type_name
+	29, // [29:29] is the sub-list for extension extendee
+	0,  // [0:29] is the sub-list for field type_name
 }
 
 func init() { file_sanguo_hero_v1_hero_proto_init() }
@@ -6036,7 +6134,7 @@ func file_sanguo_hero_v1_hero_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_sanguo_hero_v1_hero_proto_rawDesc), len(file_sanguo_hero_v1_hero_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   83,
+			NumMessages:   84,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

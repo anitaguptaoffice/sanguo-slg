@@ -46,6 +46,7 @@ describe("WorldMapScene", () => {
   let parent: HTMLElement;
   let gateway: ReturnType<typeof makeGateway>;
   let onMarchTarget: ReturnType<typeof vi.fn>;
+  let onTrackMarch: ReturnType<typeof vi.fn>;
   let scene: WorldMapScene;
   let ctx: Record<string, unknown>;
 
@@ -55,6 +56,7 @@ describe("WorldMapScene", () => {
     document.body.appendChild(parent);
     gateway = makeGateway();
     onMarchTarget = vi.fn();
+    onTrackMarch = vi.fn();
     ctx = {
       clearRect: vi.fn(),
       fillRect: vi.fn(),
@@ -86,6 +88,7 @@ describe("WorldMapScene", () => {
       gateway: () => gateway as never,
       getSession: () => ({ player: { player_id: 7 }, cityX: 60, cityY: 60 }) as never,
       onMarchTarget,
+      onTrackMarch,
     });
     scene.attach();
   });
@@ -132,7 +135,7 @@ describe("WorldMapScene", () => {
     let frame: FrameRequestCallback | undefined;
     vi.stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback) => { frame = cb; return 1; });
     const line = {
-      march_id: 5, owner_player_id: 7, from_x: 60, from_y: 60, to_x: 66, to_y: 60,
+      march_id: 5, owner_player_id: 7, origin_city_id: 9, from_x: 60, from_y: 60, to_x: 66, to_y: 60,
       phase: 2, depart_at_ms: depart, arrive_at_ms: depart + 4000,
     };
     const returning = {
@@ -161,6 +164,10 @@ describe("WorldMapScene", () => {
       scene.open(60, 60);
       await vi.advanceTimersByTimeAsync(1000);
       const leaving = markerX("出征");
+      const marker = parent.querySelector<HTMLButtonElement>('[data-action="world-map-track-march"]')!;
+      marker.click();
+      expect(onTrackMarch).toHaveBeenCalledWith(5, 9);
+      expect(marker.getAttribute("aria-pressed")).toBe("true");
       await vi.advanceTimersByTimeAsync(2000);
       expect(markerX("出征")).toBeGreaterThan(leaving);
       await vi.advanceTimersByTimeAsync(1000);
@@ -169,11 +176,24 @@ describe("WorldMapScene", () => {
       expect(markerX("返城")).toBeLessThan(turnaround);
       await vi.advanceTimersByTimeAsync(1000);
       expect(parent.querySelector('[data-role="world-map-status"]')?.textContent).toContain("行军 0 条");
+      expect(marker.isConnected).toBe(false);
       expect(gateway.getWorldViewport).toHaveBeenCalledTimes(3);
     } finally {
       scene.close();
       vi.useRealTimers();
     }
+  });
+
+  it("uses the archived march identity to update a battlefield's return state", async () => {
+    scene.openAtTile(60, 60, { march: { march_id: 19, return_state: "returning" } });
+    const returned = () => parent.querySelector('[data-role="map-battle-return"]')?.textContent;
+    await vi.waitFor(() => expect(returned()).toBe("本战部队返程中"));
+    scene.syncBattlefieldMarches([{ march_id: 20, phase: 5 }]);
+    expect(returned()).toBe("本战部队返程中");
+    scene.syncBattlefieldMarches([{ march_id: 19, phase: 5 }]);
+    expect(returned()).toBe("本战部队已归队");
+    expect(parent.querySelector('[data-role="world-map-back"]')?.textContent).toBe("返回战报");
+    scene.detach();
   });
 
   it("selects a tile, shows its detail and pre-fills the march target", async () => {
@@ -195,7 +215,7 @@ describe("WorldMapScene", () => {
       expect(detail.textContent).toContain("黄巾营寨");
     });
     (parent.querySelector('[data-action="world-map-march"]') as HTMLButtonElement).click();
-    expect(onMarchTarget).toHaveBeenCalledWith(60, 60, 1);
+    expect(onMarchTarget).toHaveBeenCalledWith(expect.objectContaining({ x: 60, y: 60, name: expect.stringContaining("黄巾营寨") }), 1);
     expect(scene.isOpen()).toBe(false);
   });
 

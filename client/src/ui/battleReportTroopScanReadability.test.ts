@@ -31,7 +31,7 @@ it.each(["on", "off", "missing-image", "missing-metadata"])("keeps troop-scan te
       expect(getComputedStyle(cell).color).toBe("rgb(232, 220, 200)");
       expect(getComputedStyle(cell).backgroundColor).toBe("rgb(34, 26, 20)");
     }
-    expect(getComputedStyle(root.querySelector('.report-detail > pre')!).fontSize).toBe("14px");
+    expect(getComputedStyle(root.querySelector('.battle-result-details > pre')!).fontSize).toBe("14px");
     expect(getComputedStyle(root.querySelector('.battle-report-rounds-table')!).fontSize).toBe("14px");
     const status = root.querySelector<HTMLElement>('[data-role="report-list-status"]')!;
     expect(status.textContent).toContain("已加载 1/1 条");

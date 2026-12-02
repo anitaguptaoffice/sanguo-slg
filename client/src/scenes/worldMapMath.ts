@@ -43,22 +43,23 @@ export function visibleTileBounds(camera: Camera, size: ViewportSize, margin = 2
 } {
   const halfW = (TILE_W / 2) * camera.zoom;
   const halfH = (TILE_H / 2) * camera.zoom;
-  const spanX = size.width / halfW / 2 + margin;
-  const spanY = size.height / halfH / 2 + margin;
+  // Both map axes depend on both screen axes under the isometric projection.
+  const span = size.width / halfW / 4 + size.height / halfH / 4 + margin;
   return {
-    minX: Math.floor(camera.centerX - spanX),
-    minY: Math.floor(camera.centerY - spanY),
-    maxX: Math.ceil(camera.centerX + spanX),
-    maxY: Math.ceil(camera.centerY + spanY),
+    minX: Math.floor(camera.centerX - span),
+    minY: Math.floor(camera.centerY - span),
+    maxX: Math.ceil(camera.centerX + span),
+    maxY: Math.ceil(camera.centerY + span),
   };
 }
 
 /** Radius sent to GetWorldViewport so panned views are already covered. */
 export function fetchRadius(camera: Camera, size: ViewportSize): { x: number; y: number } {
   const bounds = visibleTileBounds(camera, size, 6);
+  const x = Math.round(camera.centerX), y = Math.round(camera.centerY);
   return {
-    x: Math.max(Math.abs(bounds.maxX - camera.centerX), Math.abs(camera.centerX - bounds.minX)),
-    y: Math.max(Math.abs(bounds.maxY - camera.centerY), Math.abs(camera.centerY - bounds.minY)),
+    x: Math.max(bounds.maxX - x, x - bounds.minX),
+    y: Math.max(bounds.maxY - y, y - bounds.minY),
   };
 }
 

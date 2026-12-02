@@ -3,46 +3,59 @@ import { MainCityBuildingPanel } from "@/ui/MainCityBuildingPanel";
 import type { MainCitySession } from "@/net/bootstrapSession";
 
 describe("MainCityBuildingPanel", () => {
-  it("lets the player inspect locked research and updates price, effects, prerequisites and action on selection", () => {
+  it("separates research progress and levels, and makes locked tech inspectable", () => {
     const mount = document.createElement("div");
-    const session = { wallet: { food: 100, wood: 100 }, buildings: [] } as unknown as MainCitySession;
+    const session = { wallet: { food: 100, wood: 100 },
+      buildings: [{ slot_key: "academy", level: 3 }] } as unknown as MainCitySession;
     const started: number[] = [];
     const panel = new MainCityBuildingPanel(mount, { academy: "书院" }, () => session, () => {}, () => "idle",
       undefined, undefined, undefined, id => started.push(id));
     panel.attach();
     panel.selectSlot("academy");
     const rows = [
-      { tid: 1, name: "农术", level: 0, max_level: 10, can_research: false, reason: "需要书院 Lv3", next_cost: { food: 30 }, next_time_sec: 120 },
-      { tid: 2, name: "伐木术", level: 1, max_level: 10, can_research: true, next_cost: { wood: 40 }, next_time_sec: 90 },
-      { tid: 13, name: "医术", level: 0, max_level: 10, can_research: false, reason: "前置科技未满足", next_cost: { food: 50 } },
+      { tid: 1, name: "农术", category: "domestic", level: 0, max_level: 10, academy_level: 4, can_research: false, next_cost: { food: 30 }, next_time_sec: 120 },
+      { tid: 2, name: "伐木术", category: "domestic", level: 1, max_level: 10, can_research: true, next_cost: { wood: 40 }, next_time_sec: 90 },
+      { tid: 13, name: "医术", category: "military", level: 0, max_level: 10, can_research: false, next_cost: { food: 50 } },
     ];
     panel.setTechnics(rows, null);
-    const select = mount.querySelector<HTMLSelectElement>('[data-role="technic-select"]')!;
+    const read = (role: string) => mount.querySelector<HTMLElement>(`[data-role="${role}"]`)!;
+    const pick = (id: number) => mount.querySelector<HTMLButtonElement>(`[data-technic-id="${id}"]`)!;
     const button = mount.querySelector<HTMLButtonElement>('[data-action="research-technic"]')!;
-    const detail = mount.querySelector<HTMLElement>('[data-role="technic-detail"]')!;
-    expect(select.options[0].disabled).toBe(false);
-    expect(select.value).toBe("1");
-    expect(detail.textContent).toContain("粮 30");
-    expect(detail.textContent).toContain("需要书院 3 级");
+    expect(pick(1).disabled).toBe(false);
+    expect(pick(1).getAttribute("aria-pressed")).toBe("true");
+    expect(read("technic-cost").textContent).toContain("粮食30");
+    expect(read("technic-requirements").textContent).toContain("书院 4 级 · 当前 3 级");
     expect(button.disabled).toBe(true);
-    select.value = "13"; select.dispatchEvent(new Event("change", { bubbles: true }));
-    expect(detail.textContent).toContain("前置：农术 5 级");
-    select.value = "2"; select.dispatchEvent(new Event("change", { bubbles: true }));
-    expect(detail.textContent).toContain("木 40");
-    expect(detail.textContent).toContain("1:30");
-    expect(detail.textContent).toContain("木材产量");
+    pick(13).click();
+    expect(read("technic-requirements").textContent).toContain("农术 5 级");
+    const filter = mount.querySelector<HTMLSelectElement>('[data-field="technic-category"]')!;
+    filter.value = "military"; filter.dispatchEvent(new Event("change", { bubbles: true }));
+    expect(read("technic-list").children.length).toBe(1);
+    filter.value = ""; filter.dispatchEvent(new Event("change", { bubbles: true }));
+    pick(2).click();
+    expect(read("technic-cost").textContent).toContain("木材40");
+    expect(read("technic-duration").textContent).toContain("1:30");
+    expect(read("technic-effects").textContent).toContain("木材产量+2% → +4%");
     expect(button.disabled).toBe(false);
     button.click(); expect(started).toEqual([2]);
-    panel.setTechnics(rows, { tid: 2, target: 2, finish_at_ms: 1000 });
-    expect(select.value).toBe("2");
-    expect(mount.querySelector('[data-role="technic-status"]')?.textContent).toContain("伐木术");
+    panel.setTechnics(rows, { tid: 2, target: 2, started_at_ms: 1000, finish_at_ms: 71_000 });
+    expect(pick(2).getAttribute("aria-pressed")).toBe("true");
+    const level = read("technic-progress") as HTMLProgressElement;
+    const progress = read("research-progress") as HTMLProgressElement;
+    expect([level.value, level.max]).toEqual([1, 10]);
+    panel.updateResearchCountdown(36_000);
+    expect(progress.value).toBe(50);
+    expect(read("technic-status").textContent).toContain("伐木术 2 级 · 剩 0:35");
+    expect(panel.shouldRefreshCompletedResearch(36_000)).toBe(false);
+    panel.updateResearchCountdown(71_000);
+    expect(progress.value).toBe(100);
+    expect(read("technic-status").textContent).toContain("等待结算");
+    expect(panel.shouldRefreshCompletedResearch(71_000)).toBe(true);
     expect(button.disabled).toBe(true);
     session.wallet = { wood: 5 };
     panel.setTechnics(rows, null);
     expect(button.disabled).toBe(true);
-    expect(detail.textContent).toContain("当前资源不足");
-    panel.setTechnics([], null);
-    expect(button.disabled).toBe(true);
+    expect(read("technic-cost").textContent).toContain("缺 35");
     panel.detach();
   });
   it("shows preview and disables upgrade when resources insufficient", () => {
@@ -97,7 +110,7 @@ describe("MainCityBuildingPanel market and storehouse", () => {
     player: { display_name: "君主", level: 1 },
   };
 
-  it("renders offers and dispatches merchant, offer and buy actions", () => {
+  it("quotes exact merchant rounding, validates listing prices and tracks deliveries", () => {
     const mount = document.createElement("div");
     const calls: unknown[][] = [];
     const panel = new MainCityBuildingPanel(
@@ -111,28 +124,60 @@ describe("MainCityBuildingPanel market and storehouse", () => {
     );
     panel.attach();
     panel.selectSlot("market");
+    const now = Date.now();
     panel.setMarket({
       market_level: 3,
       listing_capacity: 3,
       caravan_capacity: 3,
       max_listing_amount: 300000,
       gold: 500,
+      resource_quotes: [
+        { resource_type: 0, merchant_price_milli: 100, min_offer_price_milli: 79, max_offer_price_milli: 121 },
+        { resource_type: 2, merchant_price_milli: 200, min_offer_price_milli: 158, max_offer_price_milli: 242 },
+      ],
       offers: [{ offer_id: 9, seller_name: "邻居", resource_type: 1, amount: 200,
         price_milli: 100, gold_total: 20, distance: 4, deliver_seconds: 67 }],
       own_offers: [{ offer_id: 10, resource_type: 0, amount: 50, gold_total: 5 }],
       deliveries: [{ offer_id: 11, resource_type: 2, amount: 10, gold_total: 2,
-        deliver_at_ms: Date.now() + 60_000 }],
+        started_at_ms: now, deliver_at_ms: now + 60_000 }],
     });
     const root = mount.querySelector<HTMLElement>('[data-role="market"]')!;
-    expect(root.querySelector('[data-role="market-status"]')?.textContent).toContain("Lv3");
+    const data = (role: string) => root.querySelector<HTMLElement>(`[data-role="${role}"]`)!;
+    const click = (action: string) => root.querySelector<HTMLButtonElement>(`[data-action="${action}"]`)!.click();
+    const tab = (tab: string) => mount.querySelector<HTMLButtonElement>(`[data-market-tab="${tab}"]`)!.click();
+    expect(data("market-status").textContent).toBe("黄金 500");
     expect(root.textContent).toContain("邻居");
-    expect(root.textContent).toContain("商队运输");
-    (root.querySelector('[data-action="buy-merchant"]') as HTMLButtonElement).click();
-    (root.querySelector('[data-action="buy-offer"]') as HTMLButtonElement).click();
-    (root.querySelector('[data-action="cancel-offer"]') as HTMLButtonElement).click();
-    expect(calls.map((c) => c[0])).toEqual(["buy-merchant", "buy-offer", "cancel-offer"]);
-    expect(calls[1][5]).toBe(9);
-    expect(calls[2][5]).toBe(10);
+    const amount = root.querySelector<HTMLInputElement>('[data-field="market-amount"]')!;
+    amount.value = "11";
+    amount.dispatchEvent(new Event("input", { bubbles: true }));
+    expect(data("merchant-total").textContent).toBe("2 金");
+    click("buy-merchant");
+    root.querySelector<HTMLButtonElement>('[data-merchant-mode="sell"]')!.click();
+    expect(data("merchant-total").textContent).toBe("1 金");
+    click("sell-merchant");
+    tab("offers"); click("buy-offer");
+    tab("own"); click("cancel-offer");
+    const resource = root.querySelector<HTMLSelectElement>('[data-field="offer-resource"]')!;
+    resource.value = "2";
+    resource.dispatchEvent(new Event("change", { bubbles: true }));
+    const price = root.querySelector<HTMLInputElement>('[data-field="offer-price"]')!;
+    expect(price.value).toBe("0.2");
+    price.value = "0.3";
+    price.dispatchEvent(new Event("input", { bubbles: true }));
+    expect(data("offer-problem").textContent).toBe("单价超出允许范围");
+    click("create-offer");
+    price.value = "0.201";
+    price.dispatchEvent(new Event("input", { bubbles: true }));
+    expect(data("offer-proceeds").textContent).toBe("21 金");
+    click("create-offer");
+    expect(calls.map(c => c[0])).toEqual(["buy-merchant", "sell-merchant", "buy-offer", "cancel-offer", "create-offer"]);
+    expect(calls[2][5]).toBe(9);
+    expect(calls[3][5]).toBe(10);
+    expect(calls[4].slice(1, 4)).toEqual([2, 100, 201]);
+    tab("deliveries");
+    expect(panel.updateMarketDeliveries(now + 30_000)).toBe(false);
+    expect(data("market-deliveries").querySelector("progress")?.value).toBe(50);
+    expect(panel.updateMarketDeliveries(now + 60_000)).toBe(true);
     panel.detach();
   });
 
@@ -143,13 +188,17 @@ describe("MainCityBuildingPanel market and storehouse", () => {
     panel.selectSlot("warehouse");
     panel.setStorehouse({
       level: 4, capacity_bonus: 100000, protection_percent: 16,
+      capacity_per_resource: 225000, wallet: { food: 10000, wood: 5000, stone: 2500, iron: 1250 },
       protected_amount: { food: 1600, wood: 800, stone: 400, iron: 200 },
     });
     const status = mount.querySelector('[data-role="storehouse-status"]')?.textContent ?? "";
-    expect(status).toContain("Lv4");
-    expect(status).toContain("100000");
+    expect(status).toContain("仓库 4 级");
     expect(status).toContain("16%");
-    expect(status).toContain("粮1600");
+    expect(mount.querySelector('[data-role="storehouse-capacity"]')?.textContent).toContain("225,000");
+    const food = mount.querySelector('[data-stock-resource="food"]')!;
+    expect(food.textContent).toContain("受保护 1,600");
+    expect(food.textContent).toContain("未保护 8,400");
+    expect(food.querySelector("progress")?.value).toBe(1600);
     panel.detach();
   });
 });

@@ -31,6 +31,10 @@ async function setup() {
   await new Promise(resolve => setTimeout(resolve, 0));
   expect(gateway.getHeroDetail).toHaveBeenCalledWith(1, 7);
   const root = mount.querySelector<HTMLElement>('[data-center-panel="hero"]')!;
+  // Isolate the roster to put the radio group at the tab boundary.
+  for (const region of root.querySelectorAll<HTMLElement>('[data-role="hero-recruit-host"], [data-role="hero-capture-sections-row"]')) {
+    region.hidden = true;
+  }
   const radios = [...root.querySelectorAll<HTMLInputElement>('input[data-action="hero-largess-kind"]')];
   expect(radios.map(r => [r.type, r.name, r.value, r.checked, r.disabled])).toEqual([
     ["radio", "hero-largess-kind", "gold", true, false], ["radio", "hero-largess-kind", "item", false, false],

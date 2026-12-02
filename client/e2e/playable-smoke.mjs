@@ -25,6 +25,66 @@ function record(name, detail) {
   console.log(`[smoke] ${name}${detail?.detail ? ` — ${detail.detail}` : ""}`);
 }
 
+async function inspectPlayerPanels(page, shot) {
+  const panels = [
+    ["toggle-queue", "queue"],
+    ["toggle-military", "military"],
+    ["toggle-hero", "hero"],
+    ["toggle-reports", "battle-report"],
+    ["toggle-quest", "quest"],
+    ["toggle-daily", "daily"],
+    ["toggle-bag", "bag"],
+    ["toggle-shop", "shop"],
+    ["toggle-mail", "mail"],
+    ["toggle-marches", "march"],
+    ["toggle-chat", "chat"],
+    ["toggle-guild", "guild"],
+    ["toggle-rank", "rank"],
+  ];
+  const toolbar = page.locator(".main-city-toolbar");
+  const more = toolbar.locator('[data-action="toggle-toolbar-more"]');
+  for (const [viewport, width, height] of [["desktop", 1280, 720], ["portrait", 390, 844]]) {
+    await page.setViewportSize({ width, height });
+    await page.waitForFunction(({ width, height }) => {
+      const frame = document.querySelector("#layout-frame").getBoundingClientRect();
+      return Math.abs(frame.width - width) < 2 && Math.abs(frame.height - height) < 2;
+    }, { width, height });
+    for (const [action, name] of panels) {
+      const trigger = toolbar.locator(`[data-action="${action}"]`);
+      if (!(await trigger.isVisible())) await more.click();
+      await trigger.click();
+      const panel = page.locator(`[data-center-panel="${name}"]:visible`);
+      const close = panel.locator(".product-panel-close");
+      await close.waitFor();
+      const inBounds = await close.evaluate((control) => {
+        const box = control.getBoundingClientRect();
+        return box.left >= 0 && box.right <= innerWidth + 1 &&
+          box.top >= 0 && box.bottom <= innerHeight + 1;
+      });
+      assert(inBounds, `${viewport} ${name} close control is outside the viewport`);
+      await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+      if (name === "military") {
+        if (viewport === "portrait") {
+          const box = await panel.boundingBox();
+          assert(box && box.width > width - 24, "portrait military controls should use the available width");
+        }
+        const showRecruit = panel.locator('[data-action="show-recruit-view"]');
+        const showMarch = panel.locator('[data-action="show-march-view"]');
+        await showRecruit.click();
+        assert(await panel.locator('[data-field="recruit-count"]').isVisible());
+        assert(!(await panel.locator('[data-field="march-count"]').isVisible()));
+        await shot(`${viewport}-recruit`);
+        await showMarch.click();
+        assert(await panel.locator('[data-field="march-count"]').isVisible());
+        assert(!(await panel.locator('[data-field="recruit-count"]').isVisible()));
+      }
+      await shot(`${viewport}-${name}`);
+      await close.click();
+    }
+  }
+  record("player panels reachable", { detail: `${panels.length} panels checked on desktop and portrait` });
+}
+
 async function main() {
   await mkdir(SCREENSHOT_DIR, { recursive: true });
   const browser = await chromium.launch(
@@ -74,18 +134,27 @@ async function main() {
     await shot("city");
     await page.setViewportSize({ width: 390, height: 844 });
     const cityPlots = page.getByRole("navigation", { name: "内城建筑" });
+    const cityDirectory = page.locator('[data-action="toggle-city-directory"]');
+    if (await cityDirectory.isVisible()) {
+      assert(!(await cityPlots.isVisible()), "building directory must start closed");
+      await page.waitForFunction(() => document.querySelector("#city-stage").getBoundingClientRect().height > 700);
+      await shot("city-portrait");
+      await cityDirectory.click();
+    } else {
+      await shot("city-portrait");
+    }
     await cityPlots.waitFor();
     assert.equal(await cityPlots.getByRole("button").count(), 16);
-    await shot("city-portrait");
     await cityPlots.locator('[data-slot-key="hall"]').click();
     const building = page.locator(".building-panel:not(.hidden)");
     await building.waitFor();
     await building.locator(".product-panel-close").click();
     const switchCity = page.locator('[data-action="toggle-city-scene"]');
     await switchCity.click();
-    const fields = page.getByRole("navigation", { name: "外城建筑" });
+    const fields = page.getByRole("navigation", { name: "外城资源田" });
     await fields.waitFor();
     assert.equal(await fields.getByRole("button").count(), 4);
+    await fields.locator('[data-slot-key="farm"] [data-role="outer-production"]').waitFor();
     await fields.locator('[data-slot-key="farm"]').click();
     await building.waitFor();
     await building.locator(".product-panel-close").click();
@@ -93,6 +162,10 @@ async function main() {
     record("portrait city buildings usable", { detail: "390 × 844, hall and farm opened" });
     const more = page.locator('[data-action="toggle-toolbar-more"]');
     await page.setViewportSize({ width: 900, height: 520 });
+    await page.waitForFunction(() => {
+      const { width, height } = document.querySelector("#layout-frame").getBoundingClientRect();
+      return width > 890 && width < 901 && height <= 521;
+    });
     const nav = page.locator(".main-city-toolbar");
     const primaryButtons = nav.locator(".toolbar-scroll-inner > button");
     for (const button of await primaryButtons.all()) {
@@ -154,6 +227,19 @@ async function main() {
     await page.waitForSelector('[data-center-panel="queue"]:not(.hidden)', { timeout: 15000 });
     record("queue panel opened");
     await page.screenshot({ path: path.join(SCREENSHOT_DIR, "main-city.png") });
+
+    await page.locator('[data-center-panel="queue"] .product-panel-close').click();
+    await inspectPlayerPanels(page, shot);
+    const resources = page.locator('[data-role="hud-resources"]');
+    await resources.click();
+    const resourceBreakdown = page.locator('[data-role="hud-resource-sweep"]');
+    await resourceBreakdown.waitFor();
+    assert.equal(await resourceBreakdown.locator(".hud-resource-breakdown-row").count(), 5);
+    assert(await resourceBreakdown.evaluate(el => {
+      const box = el.getBoundingClientRect();
+      return el.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
+    }), "resource details must not be clipped behind the HUD");
+    await shot("portrait-resources");
 
     // The gateway must still be healthy after the player chain.
     const healthUrl = process.env.HEALTH_URL ?? "http://127.0.0.1:8080/healthz";

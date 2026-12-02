@@ -19,9 +19,7 @@ import {
 } from "@/net/battleReportListDensityKeyboard";
 import { OPEN_INTEL_FOR_REPORT_ACTION } from "@/net/battleReportRoundSummaryIntelLink";
 import {
-  BATTLE_REPORT_OUTCOME_BAND_CLASS,
   BATTLE_REPORT_ROUND_SUMMARY_STRIP_CLASS,
-  formatBattleReportOutcomeHeadline,
   formatBattleReportRoundSummaryStrip,
 } from "@/net/militaryFormat";
 import { BattleReportPanel } from "@/ui/BattleReportPanel";
@@ -890,7 +888,7 @@ describe("BattleReportPanel", () => {
     expect(gateway.getBattleReport).toHaveBeenLastCalledWith(10);
   });
 
-  it("renders round summary strip below outcome band (CLIENT-208)", async () => {
+  it("shows the outcome before replay and keeps the round details available", async () => {
     const mount = document.createElement("div");
     const summary = {
       report_id: 10,
@@ -924,10 +922,12 @@ describe("BattleReportPanel", () => {
       new Event("click", { bubbles: true }),
     );
     await flushPromises();
-    const band = mount.querySelector(`.${BATTLE_REPORT_OUTCOME_BAND_CLASS}`);
+    const outcome = mount.querySelector('[data-role="battle-outcome"]');
     const strip = mount.querySelector(`.${BATTLE_REPORT_ROUND_SUMMARY_STRIP_CLASS}`);
     expect(strip?.textContent).toBe(formatBattleReportRoundSummaryStrip(detail));
-    expect(band?.nextElementSibling).toBe(strip);
+    expect(outcome?.parentElement?.firstElementChild).toBe(outcome);
+    expect(outcome?.nextElementSibling?.querySelector('.battle-report-replay-stage')).toBeTruthy();
+    expect(strip?.closest('details')?.open).toBe(false);
     expect(mount.querySelector(".battle-report-rounds-table")).toBeTruthy();
     expect(mount.querySelector(".battle-report-round-jump")).toBeTruthy();
   });
@@ -1105,7 +1105,7 @@ describe("BattleReportPanel", () => {
     expect(gateway.getBattleReport).toHaveBeenCalledTimes(2);
   });
 
-  it("renders outcome band and adjacent focus ring on detail nav (CLIENT-190)", async () => {
+  it("renders the outcome and adjacent focus ring on detail navigation", async () => {
     const mount = document.createElement("div");
     const summary = {
       report_id: 10,
@@ -1133,9 +1133,9 @@ describe("BattleReportPanel", () => {
       new Event("click", { bubbles: true }),
     );
     await flushPromises();
-    const band = mount.querySelector(`.${BATTLE_REPORT_OUTCOME_BAND_CLASS}`);
-    expect(band?.textContent).toBe(formatBattleReportOutcomeHeadline(summary));
-    expect(band?.classList.contains("outcome-attacker-win")).toBe(true);
+    const outcome = mount.querySelector<HTMLElement>('[data-role="battle-outcome"]');
+    expect(outcome?.querySelector('[data-role="battle-result-title"]')?.textContent).toBe("攻方胜利");
+    expect(outcome?.dataset.tone).toBe("win");
     const prevBtn = mount.querySelector('[data-action="nav-prev-report"]') as HTMLButtonElement;
     const nextBtn = mount.querySelector('[data-action="nav-next-report"]') as HTMLButtonElement;
     expect(prevBtn.classList.contains(BATTLE_REPORT_ADJACENT_FOCUS_RING_CLASS)).toBe(true);

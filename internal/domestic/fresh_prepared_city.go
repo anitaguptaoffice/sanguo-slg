@@ -176,7 +176,8 @@ func (pc *PreparedCity) Stage(ctx context.Context, a *recruittx.Access, city mar
 	building := pgx.Identifier{schema, "city_building"}.Sanitize()
 	cityTable := pgx.Identifier{schema, "player_city"}.Sanitize()
 	var owner int64
-	err = a.Scan(ctx, s.binding, "SELECT player_id FROM "+cityTable+" WHERE server_id=$1 AND city_id=$2", []any{identity.ServerID, identity.CityID}, &owner)
+	var name string
+	err = a.Scan(ctx, s.binding, "SELECT player_id, name FROM "+cityTable+" WHERE server_id=$1 AND city_id=$2", []any{identity.ServerID, identity.CityID}, &owner, &name)
 	if err != nil {
 		return world.CityIdentity{}, s.failure(err)
 	}
@@ -213,6 +214,7 @@ func (pc *PreparedCity) Stage(ctx context.Context, a *recruittx.Access, city mar
 	}
 	work := cloneCity(pc.city)
 	work.ID, work.PlayerID = identity.CityID, identity.PlayerID
+	work.Name = name
 	work.LastSettleAt, work.productionRemainder = at, [4]int64{}
 	work.Wallet = Resources{} // Publish applies post-commit hydration policy.
 	if !pc.stagedOnce.CompareAndSwap(false, true) {

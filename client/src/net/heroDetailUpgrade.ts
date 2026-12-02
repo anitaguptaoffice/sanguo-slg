@@ -1,6 +1,6 @@
 import { heroMarchForceMaxFromLevel } from "@/net/heroDetailForce";
 import { heroPointRemainingAtLevel } from "@/net/heroDetailPoints";
-import type { HeroAttributes, HeroDetail } from "@/net/heroMailState";
+import { parseHeroAttributes, type HeroAttributes, type HeroDetail } from "@/net/heroMailState";
 import { formatPanelGatewayErrorFromUnknown } from "@/net/contentFormValidation";
 import {
   USE_CONSUMABLE_SUBMIT_INFLIGHT_LABEL,
@@ -33,16 +33,6 @@ function numField(v: unknown): number | undefined {
 /** 将 hero.v1.UpgradeHeroResponse 规范为客户端详情字段。 */
 export function parseUpgradeHeroResponse(raw: unknown): UpgradeHeroResult {
   const r = (raw ?? {}) as Record<string, unknown>;
-  const attrsRaw = r.attributes as Record<string, unknown> | null | undefined;
-  const attributes =
-    attrsRaw && typeof attrsRaw === "object"
-      ? {
-          force: numField(attrsRaw.force),
-          intel: numField(attrsRaw.intel),
-          politics: numField(attrsRaw.politics),
-          command: numField(attrsRaw.command),
-        }
-      : undefined;
   const heroId = numField(r.hero_id) ?? 0;
   const level = numField(r.level) ?? 1;
   const expToward = numField(r.exp_toward_next) ?? 0;
@@ -54,7 +44,7 @@ export function parseUpgradeHeroResponse(raw: unknown): UpgradeHeroResult {
     previous_level: numField(r.previous_level) ?? level,
     exp_current: expToward,
     exp_to_next: upgradeReq,
-    attributes,
+    attributes: parseHeroAttributes(r.attributes),
   };
 }
 

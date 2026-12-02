@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  buildBattleReportReadout,
   buildBattleReportTroopScan,
   formatBattleReportSideLabel,
   pickBattleTroopSnapshot,
@@ -51,5 +52,26 @@ describe("battleReportDetailSummary", () => {
     expect(scan.attackerTroops).toContain("弓兵 30");
     expect(scan.defenderTroops).toContain("器械 2");
     expect(scan.openingRoundLine).toBe("");
+  });
+
+  it("keeps viewer-relative outcomes, exact unit counts and staged rewards separate", () => {
+    const detail = {
+      attacker_casualties: { infantry: 12 }, attacker_casualties_units: { "1": 3, "8": 1 },
+      final_attacker: { infantry: 40 }, final_attacker_units: { "1": 26, "8": 10 },
+      defender_casualties: { infantry: 20 }, final_defender: {},
+      loot: { food: 120, wood: 0 }, hero_exp_gained: 20, occupy_result: "occupied",
+    };
+    const view = buildBattleReportReadout({ ...summary, outcome: 1 }, detail,
+      { march_id: 7, purpose: 4, return_state: "returning" }, 10);
+    expect(view).toMatchObject({
+      headline: "战斗胜利", occupation: "已占领", returnLabel: "部队返程中，战利品归队后入账",
+      sides: [{ role: "我方", losses: 4, survivors: 36 }, { role: "敌方", losses: 20, survivors: 0 }],
+      rewards: [{ label: "粮食", amount: 120 }, { label: "主将经验", amount: 20 }],
+    });
+    const defender = buildBattleReportReadout({ ...summary, outcome: 1 }, detail, undefined, 20);
+    expect(defender).toMatchObject({ headline: "战斗失败", viewerSide: "defender", returnLabel: "" });
+    expect(buildBattleReportReadout(summary, undefined, undefined, undefined).sides[0]).toMatchObject({
+      losses: null, survivors: null,
+    });
   });
 });

@@ -62,6 +62,16 @@ type WallDefenseView struct {
 	Cost  Resources
 }
 
+func wallDefenseViews(c *CityState) []WallDefenseView {
+	catalog := WallDefenseCatalog()
+	views := make([]WallDefenseView, 0, len(catalog))
+	for _, spec := range catalog {
+		views = append(views, WallDefenseView{Type: spec.Type, Code: spec.Code, Name: spec.Name,
+			Count: c.Wall[spec.Type-1], Space: spec.Space, Cost: spec.Cost})
+	}
+	return views
+}
+
 // WallDefenses lists the five defenses plus area usage.
 func (h *Hub) WallDefenses(ctx context.Context, cityID int64) ([]WallDefenseView, int32, int32, error) {
 	var views []WallDefenseView
@@ -74,10 +84,7 @@ func (h *Hub) WallDefenses(ctx context.Context, cityID int64) ([]WallDefenseView
 	}
 	err := h.updateCityLocked(ctx, cityID, func(c *CityState) error {
 		area, used = WallArea(c), WallAreaUsed(c)
-		for _, spec := range WallDefenseCatalog() {
-			views = append(views, WallDefenseView{Type: spec.Type, Code: spec.Code, Name: spec.Name,
-				Count: c.Wall[spec.Type-1], Space: spec.Space, Cost: spec.Cost})
-		}
+		views = wallDefenseViews(c)
 		return nil
 	})
 	if err != nil {
@@ -86,8 +93,8 @@ func (h *Hub) WallDefenses(ctx context.Context, cityID int64) ([]WallDefenseView
 	return views, area, used, nil
 }
 
-// BuildWallDefense adds one defense after checking wall area and resources.
-func (h *Hub) BuildWallDefense(ctx context.Context, cityID int64, defenseType int32) ([]WallDefenseView, int32, int32, error) {
+// BuildWallDefense adds the entire batch after checking wall area and resources.
+func (h *Hub) BuildWallDefense(ctx context.Context, cityID int64, defenseType, count int32) ([]WallDefenseView, int32, int32, error) {
 	if defenseType < 1 || defenseType > 5 {
 		return nil, 0, 0, ErrWallUnavailable
 	}
@@ -102,21 +109,20 @@ func (h *Hub) BuildWallDefense(ctx context.Context, cityID int64, defenseType in
 	spec := WallDefenseCatalog()[defenseType-1]
 	err := h.updateCityLocked(ctx, cityID, func(c *CityState) error {
 		area, used = WallArea(c), WallAreaUsed(c)
-		if area <= 0 {
+		if area <= 0 || count <= 0 {
 			return ErrWallUnavailable
 		}
-		if used+spec.Space > area {
+		if count > (area-used)/spec.Space {
 			return ErrWallCapacity
 		}
-		if !c.Wallet.Sub(spec.Cost) {
+		n := int64(count)
+		if !c.Wallet.Sub(Resources{Food: n * spec.Cost.Food, Wood: n * spec.Cost.Wood,
+			Stone: n * spec.Cost.Stone, Iron: n * spec.Cost.Iron}) {
 			return ErrInsufficientRes
 		}
-		c.Wall[defenseType-1]++
-		used += spec.Space
-		for _, s := range WallDefenseCatalog() {
-			views = append(views, WallDefenseView{Type: s.Type, Code: s.Code, Name: s.Name,
-				Count: c.Wall[s.Type-1], Space: s.Space, Cost: s.Cost})
-		}
+		c.Wall[defenseType-1] += count
+		used += count * spec.Space
+		views = wallDefenseViews(c)
 		return nil
 	})
 	if err != nil {

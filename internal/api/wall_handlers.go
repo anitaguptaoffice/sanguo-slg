@@ -3,12 +3,16 @@ package api
 import (
 	"context"
 	"errors"
+	"math"
 
+	apicommon "github.com/anitaguptaoffice/sanguo-slg/internal/account/pb/sanguo/common/v1"
 	domesticv1 "github.com/anitaguptaoffice/sanguo-slg/internal/api/pb/sanguo/domestic/v1"
 	"github.com/anitaguptaoffice/sanguo-slg/internal/domestic"
 	commonv1 "github.com/anitaguptaoffice/sanguo-slg/internal/platform/gateway/pb/sanguo/common/v1"
 	"github.com/jackc/pgx/v5"
 )
+
+const healGoldPerUnit = 3
 
 func wallViews(rows []domestic.WallDefenseView) []*domesticv1.WallDefenseView {
 	out := make([]*domesticv1.WallDefenseView, 0, len(rows))
@@ -37,7 +41,44 @@ func (s *Server) handleListWallDefenses(ctx context.Context, pkt *commonv1.Clien
 	if err != nil {
 		return nil, err
 	}
-	data, err := marshal(&domesticv1.ListWallDefensesResponse{Defenses: wallViews(rows), WallArea: area, AreaUsed: used})
+	city := s.citySnapshot(req.GetCityId())
+	if city == nil {
+		return errResp(pkt.GetTraceId(), commonv1.ErrorCode_WORLD_CITY_NOT_FOUND, "city not found"), nil
+	}
+	view := &domesticv1.ListWallDefensesResponse{Defenses: wallViews(rows), WallArea: area, AreaUsed: used,
+		Wallet: walletProto(city.Wallet), HealGoldPerUnit: healGoldPerUnit}
+	if s.players != nil && s.players.Pool != nil {
+		stock, err := s.players.Pool.Query(ctx, `SELECT w.food,w.wood,w.stone,w.iron,w.gold,
+				COALESCE(t.unit_cfg_id,0),COALESCE(t.count,0),COALESCE(t.wounded,0)
+			FROM player_city c JOIN player_wallet w ON w.server_id=c.server_id AND w.player_id=c.player_id
+			LEFT JOIN city_troop t ON t.server_id=c.server_id AND t.city_id=c.city_id
+				AND t.wounded>0 AND t.unit_cfg_id BETWEEN 1 AND 12
+			WHERE c.server_id=$1 AND c.player_id=$2 AND c.city_id=$3 ORDER BY t.unit_cfg_id`, pc.ServerID, pc.PlayerID, req.GetCityId())
+		if err != nil {
+			return nil, err
+		}
+		defer stock.Close()
+		hasWallet := false
+		for stock.Next() {
+			troop := &apicommon.CityTroopStack{}
+			wallet := view.Wallet
+			if err := stock.Scan(&wallet.Food, &wallet.Wood, &wallet.Stone, &wallet.Iron, &wallet.Gold,
+				&troop.UnitCfgId, &troop.Count, &troop.Wounded); err != nil {
+				return nil, err
+			}
+			hasWallet = true
+			if troop.Wounded > 0 {
+				view.WoundedTroops = append(view.WoundedTroops, troop)
+			}
+		}
+		if err := stock.Err(); err != nil {
+			return nil, err
+		}
+		if !hasWallet {
+			return errResp(pkt.GetTraceId(), commonv1.ErrorCode_WORLD_CITY_NOT_FOUND, "city not found"), nil
+		}
+	}
+	data, err := marshal(view)
 	if err != nil {
 		return nil, err
 	}
@@ -56,7 +97,14 @@ func (s *Server) handleBuildWallDefense(ctx context.Context, pkt *commonv1.Clien
 	if !s.officeCity(ctx, pc, req.GetCityId()) {
 		return errResp(pkt.GetTraceId(), commonv1.ErrorCode_WORLD_CITY_NOT_FOUND, "city not found"), nil
 	}
-	rows, area, used, err := s.domestic.BuildWallDefense(ctx, req.GetCityId(), req.GetDefenseType())
+	count := int32(1)
+	if req.Count != nil {
+		count = req.GetCount()
+		if count <= 0 {
+			return errResp(pkt.GetTraceId(), commonv1.ErrorCode_COMMON_INVALID_PACKET, "invalid defense count"), nil
+		}
+	}
+	rows, area, used, err := s.domestic.BuildWallDefense(ctx, req.GetCityId(), req.GetDefenseType(), count)
 	if err != nil {
 		switch {
 		case errors.Is(err, domestic.ErrWallCapacity):
@@ -93,9 +141,8 @@ func (s *Server) handleHealWounded(ctx context.Context, pkt *commonv1.ClientPack
 	if req.GetCount() <= 0 || req.GetUnitCfgId() < 1 || req.GetUnitCfgId() > 12 || !s.officeCity(ctx, pc, req.GetCityId()) {
 		return errResp(pkt.GetTraceId(), commonv1.ErrorCode_COMMON_INVALID_PACKET, "invalid heal request"), nil
 	}
-	const goldPerUnit = 3
 	var healed, wounded, ready int32
-	var gold int64
+	var gold, cost int64
 	err := pgx.BeginFunc(ctx, s.players.Pool, func(tx pgx.Tx) error {
 		var playerID int64
 		if err := tx.QueryRow(ctx, `SELECT player_id FROM player_city WHERE server_id=$1 AND city_id=$2`,
@@ -108,16 +155,16 @@ func (s *Server) handleHealWounded(ctx context.Context, pkt *commonv1.ClientPack
 		var count, wound int32
 		if err := tx.QueryRow(ctx, `SELECT count,wounded FROM city_troop WHERE server_id=$1 AND city_id=$2 AND unit_cfg_id=$3 FOR UPDATE`,
 			pc.ServerID, req.GetCityId(), req.GetUnitCfgId()).Scan(&count, &wound); err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				return domestic.ErrCivicInvalid
+			}
 			return err
 		}
-		healed = req.GetCount()
-		if healed > wound {
-			healed = wound
-		}
+		healed = min(req.GetCount(), wound, math.MaxInt32-count)
 		if healed <= 0 {
 			return domestic.ErrCivicInvalid
 		}
-		cost := int64(healed) * goldPerUnit
+		cost = int64(healed) * healGoldPerUnit
 		if err := tx.QueryRow(ctx, `SELECT gold FROM player_wallet WHERE server_id=$1 AND player_id=$2 FOR UPDATE`,
 			pc.ServerID, pc.PlayerID).Scan(&gold); err != nil {
 			return err
@@ -145,7 +192,7 @@ func (s *Server) handleHealWounded(ctx context.Context, pkt *commonv1.ClientPack
 		}
 		return nil, err
 	}
-	data, err := marshal(&domesticv1.HealWoundedResponse{Healed: healed, Wounded: wounded, Ready: ready, Gold: gold})
+	data, err := marshal(&domesticv1.HealWoundedResponse{Healed: healed, Wounded: wounded, Ready: ready, Gold: gold, GoldSpent: cost})
 	if err != nil {
 		return nil, err
 	}

@@ -169,9 +169,17 @@ func TestPGPreparedRecruitRuntime(t *testing.T) {
 	if empty.GetGarrison() == nil || len(empty.GetGarrison().GetTroops()) != 0 {
 		t.Fatal("valid all-zero ready stock did not encode as present-empty", empty)
 	}
-	emptyQueue := &domesticv1.CurrentRecruitQueue{}
-	if !proto.Equal(empty.GetRecruitQueue(), emptyQueue) {
-		t.Fatal("known empty queue did not round-trip with presence", empty)
+	assertEmptyQueue := func(queue *domesticv1.CurrentRecruitQueue) {
+		t.Helper()
+		if queue == nil || len(queue.GetJobs()) != 0 || queue.GetHasMore() || queue.GetServerNowMs() <= 0 {
+			t.Fatal("expected a known empty queue with timing", queue)
+		}
+	}
+	assertEmptyQueue(empty.GetRecruitQueue())
+	rules := empty.GetRecruitQueue().GetRules()
+	if len(rules) != 12 || rules[0].GetUnitCfgId() != 1 || rules[11].GetUnitCfgId() != 12 ||
+		rules[0].GetCostPerUnit().GetFood() != 2 || rules[0].GetSecondsPerUnit() != 11 || rules[0].GetMaxCount() <= 0 {
+		t.Fatal("recruit rules do not match the running catalog", rules)
 	}
 	unpaid := returnPGSnapshot(t, ctx, observer, profile)
 	readCity(foreignSession, 1, 1, commonv1.ErrorCode_WORLD_CITY_NOT_FOUND)
@@ -223,10 +231,12 @@ func TestPGPreparedRecruitRuntime(t *testing.T) {
 	paidFood := int64(100) - accepted.Cost.Food
 	assertActive := func(queue *domesticv1.CurrentRecruitQueue, finish time.Time) {
 		t.Helper()
-		want := &domesticv1.CurrentRecruitQueue{Jobs: []*domesticv1.CurrentRecruitJob{
-			{QueueId: 100, UnitCfgId: 3, Count: 2, Status: 1, FinishAtMs: finish.UnixMilli()},
-		}}
-		if !proto.Equal(queue, want) {
+		duration := accepted.InitialFinishAt.Sub(accepted.InitialStartAt)
+		want := &domesticv1.CurrentRecruitJob{QueueId: 100, UnitCfgId: 3, Count: 2, Status: 1,
+			StartAtMs: finish.Add(-duration).UnixMilli(), FinishAtMs: finish.UnixMilli()}
+		jobs := queue.GetJobs()
+		if queue.GetHasMore() || queue.GetServerNowMs() < want.GetStartAtMs() ||
+			len(jobs) != 1 || !proto.Equal(jobs[0], want) {
 			t.Fatal("unexpected persisted pending view", queue)
 		}
 	}
@@ -304,9 +314,7 @@ func TestPGPreparedRecruitRuntime(t *testing.T) {
 	if !reflect.DeepEqual(credited, returnPGSnapshot(t, ctx, observer, profile)) {
 		t.Fatal("additional worker pass repeated the stock credit")
 	}
-	if !proto.Equal(readyCity(15, paidFood), emptyQueue) {
-		t.Fatal("committed completion left a pending job")
-	}
+	assertEmptyQueue(readyCity(15, paidFood))
 	stopWorker()
 	select {
 	case <-done:
@@ -321,9 +329,7 @@ func TestPGPreparedRecruitRuntime(t *testing.T) {
 	}
 	_, ws, stopRestored := start(false)
 	defer stopRestored()
-	if !proto.Equal(readyCity(15, paidFood), emptyQueue) {
-		t.Fatal("restored queue included terminal work")
-	}
+	assertEmptyQueue(readyCity(15, paidFood))
 	militaryAfterRead := returnPGSnapshot(t, ctx, observer, profile)
 	for _, relation := range []string{"city_troop", "work_queue", "mil_recruit_receipt"} {
 		if credited[relation] != militaryAfterRead[relation] {

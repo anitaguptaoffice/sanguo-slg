@@ -12,13 +12,7 @@ func Simulate(in BattleInput) BattleReport {
 // heroStatsMults layers the R1-S4 attribute multipliers on the level bonus:
 // 1 + force/200 attack and 1 + intel/200 defense.
 func heroStatsMults(a Army) (atk, def float64) {
-	atk, def = heroMults(a.HeroLevel)
-	if a.HeroForce > 0 {
-		atk *= 1 + float64(a.HeroForce)/200
-	}
-	if a.HeroIntel > 0 {
-		def *= 1 + float64(a.HeroIntel)/200
-	}
+	atk, def = HeroMultipliers(a.HeroLevel, a.HeroForce, a.HeroIntel)
 	if a.TechAttackPct > 0 {
 		atk *= 1 + float64(a.TechAttackPct)/100
 	}
@@ -26,6 +20,18 @@ func heroStatsMults(a Army) (atk, def float64) {
 		def *= 1 + float64(a.TechDefensePct)/100
 	}
 	return atk, def
+}
+
+// HeroMultipliers returns the hero contribution before city technology and unit modifiers.
+func HeroMultipliers(level int, force, intel int32) (attack, defense float64) {
+	attack, defense = heroMults(level)
+	if force > 0 {
+		attack *= 1 + float64(force)/200
+	}
+	if intel > 0 {
+		defense *= 1 + float64(intel)/200
+	}
+	return attack, defense
 }
 
 func counterMult(attacker, defender TroopType) float64 {
