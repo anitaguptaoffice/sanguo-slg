@@ -92,7 +92,7 @@ function validateAccepted(value: unknown, payload: string[]): void {
   for (const x of fields.slice(0, 13)) decimal(x, -max64 - 1n, max64);
   const [queue_id, city_id, unit, count, food_paid, wood_paid, iron_paid, stone_paid,
     duration_sec, status, accepted_at_ms, initial_start_at_ms, initial_finish_at_ms] = fields;
-  const unit_cfg_id = Number(decimal(unit, 1n, 4n));
+  const unit_cfg_id = Number(decimal(unit, min32, max32));
   const amount = Number(decimal(count, 1n, max32));
   const initial_status = Number(decimal(status, 0n, 1n));
   const catalog_version = unhex(hexString(fields[13], 150));

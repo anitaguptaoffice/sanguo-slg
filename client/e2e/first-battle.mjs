@@ -1045,7 +1045,7 @@ async function verifyFormationPreview(player, hero) {
   assert.equal(await field("march-extra-count").inputValue(), String(troopCount));
   assert.deepEqual(await role("march-command-meter").evaluate(el => [el.max, el.value]), [capacity, troopCount + extraTroopCount]);
   assert.equal(await role("march-troops-committed").innerText(), `铁骑×${extraTroopCount}、步兵×${troopCount}`);
-  assert(await action("march").isEnabled());
+  await action("march").and(page.locator(":enabled")).waitFor();
   step("commander swap, detail handoff, mixed capacity and slowest unit update live", { hero, monarch, capacity, monarchCapacity });
 }
 
@@ -1522,6 +1522,10 @@ try {
     await verifyCourtyardGrowth(player);
     await verifyWall(player);
   } else {
+    if (fieldGatherTest) {
+      // Reserve the gathering fee in the disposable fixture after the extra recruit and scouting costs.
+      sql("UPDATE player_wallet SET food=food+500 WHERE server_id=1 AND player_id=:'player'", { player });
+    }
     await verifyCourtyardUpgrade(player);
     if (!recruitOnly) await inspectFirstCityPanels();
     await verifyCourtyardGrowth(player);
