@@ -83,7 +83,7 @@ async function main() {
     await building.locator(".product-panel-close").click();
     const switchCity = page.locator('[data-action="toggle-city-scene"]');
     await switchCity.click();
-    const fields = page.getByRole("navigation", { name: "外城建筑" });
+    const fields = page.getByRole("navigation", { name: "外城资源田" });
     await fields.waitFor();
     assert.equal(await fields.getByRole("button").count(), 4);
     await fields.locator('[data-slot-key="farm"]').click();

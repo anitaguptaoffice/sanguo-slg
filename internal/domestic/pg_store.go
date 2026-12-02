@@ -32,6 +32,8 @@ type buildPayload struct {
 	Slot   string `json:"slot"`
 	CfgID  int32  `json:"cfg_id"`
 	Target int32  `json:"target"`
+	// Existing rows have an estimated start_at, so only trust it with this marker.
+	HasStartedAt bool `json:"has_started_at,omitempty"`
 }
 
 type researchPayload struct {
@@ -167,7 +169,7 @@ func (p *PGStore) saveCityInTx(ctx context.Context, sid int32, c *CityState, cat
 		if job.Status != QueueWaiting && job.Status != QueueActive {
 			continue
 		}
-		pl, err := json.Marshal(buildPayload{Slot: job.Slot, CfgID: job.CfgID, Target: job.Target})
+		pl, err := json.Marshal(buildPayload{Slot: job.Slot, CfgID: job.CfgID, Target: job.Target, HasStartedAt: !job.StartedAt.IsZero()})
 		if err != nil {
 			return err
 		}
@@ -284,9 +286,12 @@ func (p *PGStore) LoadCity(ctx context.Context, sid int32, cityID, playerID int6
 		if err := json.Unmarshal(raw, &pl); err != nil {
 			return nil, err
 		}
+		if !pl.HasStartedAt {
+			start = time.Time{}
+		}
 		c.BuildJobs = append(c.BuildJobs, &BuildJob{
 			ID: id, Slot: pl.Slot, CfgID: pl.CfgID, Target: pl.Target,
-			Status: QueueStatus(st), FinishAt: finish,
+			Status: QueueStatus(st), StartedAt: start, FinishAt: finish,
 		})
 		if id > maxID {
 			maxID = id
@@ -361,6 +366,9 @@ func activeFinishBySlot(c *CityState) map[string]time.Time {
 }
 
 func jobStartAt(cat map[int32]BuildingSpec, job *BuildJob) time.Time {
+	if !job.StartedAt.IsZero() {
+		return job.StartedAt
+	}
 	sp, ok := cat[job.CfgID]
 	if !ok {
 		return job.FinishAt

@@ -457,3 +457,166 @@
   #layout-frame.main-city-frame .city-shortcuts .main-city-slot-overlay-cell:focus-visible { outline-color: #805f31; }
   #layout-frame.main-city-frame .city-nav .toolbar-more-drawer:not(.hidden) { max-height: min(58dvh,340px); }
 }
+
+/* Outer-city plots stay in the scene when a player inspects a building or its queue. */
+#layout-frame.main-city-frame.city-outer .city-shortcuts--outer.main-city-slot-overlay-wrap {
+  display: flex !important;
+  align-items: stretch;
+  flex-direction: column;
+  gap: 9px;
+  inset: auto 0 calc(var(--sg-city-nav-height) + clamp(14px, 4vh, 40px)) !important;
+  width: min(1010px, calc(100% - 36px));
+  max-width: none;
+  max-height: calc(100% - var(--sg-city-hud-height) - var(--sg-city-nav-height) - 36px);
+  margin-inline: auto;
+  padding: 0;
+  overflow: hidden;
+  transform: none;
+  border: 0;
+  background: transparent;
+  visibility: visible;
+}
+#layout-frame.city-outer .city-shortcuts--outer .city-directory-heading { display: none; }
+.outer-city-heading:not([hidden]) {
+  display: flex;
+  flex: none;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 15px;
+  border: 1px solid #bc9763;
+  border-radius: 7px;
+  background: #172d26f7;
+  color: #f5e8ca;
+}
+.outer-city-heading h2 {
+  margin: 0 0 3px;
+  font: 700 clamp(19px, 2.6vw, 26px)/1.1 var(--sg-serif, serif);
+}
+.outer-city-heading :is(span, button) { font-size: 12px; line-height: 1.3; }
+.outer-city-heading progress {
+  display: inline-block;
+  width: clamp(36px, 8vw, 92px);
+  height: 6px;
+  margin-left: 5px;
+  vertical-align: middle;
+}
+.outer-city-hall { display: flex; align-items: center; gap: 7px 11px; }
+.outer-city-hall button {
+  min-height: 38px;
+  padding: 0 11px;
+  border: 1px solid #b59b6b;
+  border-radius: 5px;
+  background: #324d40;
+  color: #fff1cd;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.outer-city-hall button:hover { background: #446354; }
+.outer-city-hall button:focus-visible { outline: 2px solid #f5d690; outline-offset: 2px; }
+#layout-frame.main-city-frame .city-shortcuts--outer .main-city-slot-overlay {
+  max-height: none;
+  min-height: 0;
+  padding: 2px;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+#layout-frame.main-city-frame .city-shortcuts--outer .main-city-slot-overlay-inner {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0,1fr));
+  align-items: stretch;
+  gap: 8px;
+}
+#layout-frame.main-city-frame .city-shortcuts--outer .main-city-slot-overlay-cell {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto 1fr;
+  align-items: stretch;
+  justify-content: stretch;
+  gap: 0;
+  min-height: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid #b69e78;
+  border-radius: 7px;
+  background: #f5eddb;
+  color: #24382f;
+  box-shadow: 0 3px 14px #17201688;
+  white-space: normal;
+  text-align: left;
+}
+#layout-frame.main-city-frame .city-shortcuts--outer .main-city-slot-overlay-cell:is(:hover,.main-city-slot-overlay-cell-selected) {
+  border-color: #eed18c;
+  background: #fff6e0;
+}
+#layout-frame.main-city-frame .city-shortcuts--outer .main-city-slot-overlay-cell:focus-visible {
+  outline: 2px solid #eac880;
+  outline-offset: -2px;
+}
+#layout-frame.main-city-frame .city-shortcuts--outer .main-city-slot-overlay-cell[data-status="upgrading"] {
+  border-color: #d8a25e;
+}
+.outer-plot-art {
+  display: grid;
+  place-items: center;
+  height: clamp(65px, 14vh, 125px);
+  overflow: hidden;
+  background: radial-gradient(ellipse at 50% 88%, #707b52, #294238 78%);
+}
+.outer-plot-art img {
+  width: 92%;
+  height: 100%;
+  min-height: 0;
+  object-fit: contain;
+  padding: 4px;
+  box-sizing: border-box;
+  filter: drop-shadow(0 5px 6px #111e17aa);
+}
+.main-city-slot-overlay-cell:is([data-status="unbuilt"], [data-status="locked"]) .outer-plot-art img {
+  opacity: .74;
+  filter: saturate(.5) drop-shadow(0 5px 6px #111e17aa);
+}
+.outer-plot-body { display: grid; align-content: start; gap: 6px; min-width: 0; padding: 9px 11px; }
+.outer-plot-name, .outer-plot-output { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 3px 7px; }
+.outer-plot-name strong { font: 700 clamp(15px, 1.65vw, 20px)/1.25 var(--sg-serif, serif); }
+.outer-plot-name .city-slot-level, .outer-plot-output { font-size: 12px; line-height: 1.25; }
+.outer-plot-name .city-slot-level { color: #655332; }
+.main-city-slot-overlay-cell[data-status="upgrading"] .outer-plot-name .city-slot-level { color: #83501e; }
+.outer-plot-output { color: #536151; border-top: 1px solid #ded2b8; padding-top: 5px; }
+.outer-plot-output b { color: #2a503e; font-variant-numeric: tabular-nums; }
+.outer-plot-body progress { display: block; width: 100%; height: 6px; }
+.city-shortcuts--outer progress {
+  appearance: none;
+  border: 0;
+  border-radius: 5px;
+  overflow: hidden;
+  accent-color: #b88c4e;
+  background: #cfc2a3;
+}
+.city-shortcuts--outer progress::-webkit-progress-bar { background: #cfc2a3; }
+.city-shortcuts--outer progress::-webkit-progress-value { background: #93622b; }
+.city-shortcuts--outer progress::-moz-progress-bar { background: #93622b; }
+.outer-city-heading progress::-webkit-progress-value { background: #e0b16b; }
+.outer-city-heading progress::-moz-progress-bar { background: #e0b16b; }
+.city-shortcuts--outer [hidden] { display: none !important; }
+@media (max-width: 740px) and (orientation: portrait) {
+  #layout-frame.main-city-frame.city-outer #city-stage {
+    bottom: var(--sg-city-nav-height);
+    aspect-ratio: auto;
+  }
+  #layout-frame.main-city-frame.city-outer .city-shortcuts--outer.main-city-slot-overlay-wrap {
+    inset: auto 0 calc(var(--sg-city-nav-height) + 9px) !important;
+    width: calc(100% - 18px);
+    gap: 6px;
+  }
+  #layout-frame.main-city-frame .city-shortcuts--outer .main-city-slot-overlay-inner {
+    grid-template-columns: repeat(2, minmax(0,1fr));
+    gap: 6px;
+  }
+  .outer-plot-art { height: clamp(48px, 10vh, 85px); }
+  .outer-city-heading { padding: 7px 9px; }
+  .outer-city-hall { text-align: right; flex-direction: column; align-items: flex-end; gap: 3px; }
+  .outer-city-hall button { min-height: 33px; }
+  .outer-plot-body { padding: 7px 8px; }
+}

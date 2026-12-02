@@ -25,6 +25,7 @@ export type CityBuilding = {
   building_cfg_id?: number;
   level?: number;
   upgrade_finish_at_ms?: number;
+  upgrade_started_at_ms?: number;
 };
 
 export type PlayerProfile = {

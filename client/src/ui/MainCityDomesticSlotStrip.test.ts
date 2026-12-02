@@ -13,7 +13,7 @@ function setup(mode?: () => CitySceneMode) {
   const session = { buildings: [{ slot_key: "hall", level: 1, upgrade_finish_at_ms: 0 }] } as MainCitySession;
   const strip = new MainCityDomesticSlotStrip(mount, labels, () => session, selected, mode);
   strip.attach();
-  return { mount, selected, labels, session, strip, buttons: () => [...mount.querySelectorAll("button")] };
+  return { mount, selected, labels, session, strip, buttons: () => [...mount.querySelectorAll<HTMLButtonElement>("nav button")] };
 }
 
 describe("CLIENT-REPAIR-006 stable seven-slot DOM", () => {
@@ -29,16 +29,40 @@ describe("CLIENT-REPAIR-006 stable seven-slot DOM", () => {
       expect(mount.querySelector("header span")?.textContent).toBe("已建 1 / 16");
       session.buildings.push({ slot_key: "inn", level: 0, upgrade_finish_at_ms: Date.now() + 10000 });
       strip.sync();
-      expect(mount.querySelector('[data-slot-key="inn"]')?.textContent).toBe("客栈建造中");
+      expect(mount.querySelector('[data-slot-key="inn"]')?.textContent).toMatch(/客栈建造中 · 剩 0:10/);
+      expect(mount.querySelector('[data-slot-key="academy"]')?.textContent).toBe("书院需官府 3 级");
       mode = "outer";
       strip.sync();
-      expect(mount.querySelector("h2")?.textContent).toBe("外城建筑");
-      expect(buttons().map(button => button.textContent)).toEqual(["农田未建", "伐木场未建", "采石场未建", "铁矿未建"]);
+      expect(mount.querySelector("h2")?.textContent).toBe("外城资源田");
+      expect(buttons().map(button => button.querySelector(".outer-plot-name")?.textContent))
+        .toEqual(["农田可建造", "伐木场可建造", "采石场可建造", "铁矿可建造"]);
       buttons()[0].click();
       expect(selected).toHaveBeenCalledExactlyOnceWith("farm");
       strip.detach();
       expect(query.removeEventListener).toHaveBeenCalledOnce();
     } finally { vi.unstubAllGlobals(); }
+  });
+  it("shows city production, plot capacity and live construction timing on desktop", () => {
+    const { strip, mount, session, buttons, selected } = setup(() => "outer");
+    const [farm, lumber] = buttons();
+    const start = Date.now() - 30_000;
+    session.buildings.push(
+      { slot_key: "farm", level: 1 },
+      { slot_key: "lumber", level: 0, upgrade_started_at_ms: start, upgrade_finish_at_ms: start + 60_000 },
+    );
+    session.productionRates = { food: 48, wood: 0 };
+    lumber.focus();
+    strip.sync();
+    const capacity = mount.querySelector<HTMLProgressElement>('[data-role="outer-plot-capacity"]')!;
+    expect([capacity.value, capacity.max]).toEqual([1, 4]);
+    expect(mount.querySelector('[data-role="outer-hall-limit"]')?.textContent).toBe("田地等级上限 1 级");
+    expect(farm.querySelector('[data-role="outer-production"]')?.textContent).toBe("+48 / 小时");
+    const progress = lumber.querySelector("progress")!;
+    expect(progress.hidden).toBe(false);
+    expect(progress.value).toBeCloseTo(0.5, 1);
+    expect(document.activeElement).toBe(lumber);
+    mount.querySelector<HTMLButtonElement>('[data-action="outer-open-hall"]')!.click();
+    expect(selected).toHaveBeenCalledExactlyOnceWith("hall");
   });
   it("preserves all nodes, native focus, scroll and external highlight on repeated sync", () => {
     const { mount, strip, buttons } = setup();
