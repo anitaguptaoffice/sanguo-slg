@@ -919,6 +919,7 @@ async function recruit(player) {
     await count.fill(String(extraTroopCount));
     await action("recruit").click();
     const extraQueue = await recruitReceipt(player, 12, extraTroopCount);
+    await role("prepared-recruit-status").filter({ hasText: "募兵已受理" }).waitFor();
     await row(extraQueue).locator("progress").waitFor();
     // Keep successively completed batches in chronological, non-overlapping order.
     shiftActiveRecruit(player, extraQueue, 86400);
@@ -930,6 +931,7 @@ async function recruit(player) {
     await count.fill("10");
     await action("recruit").click();
     const scoutQueue = await recruitReceipt(player, 7, 10);
+    await role("prepared-recruit-status").filter({ hasText: "募兵已受理" }).waitFor();
     await row(scoutQueue).locator("progress").waitFor();
     shiftActiveRecruit(player, scoutQueue, 43200);
     await until("trained scouts credited", async () => (await unit(7).locator("small").innerText()).includes("城内 10"));

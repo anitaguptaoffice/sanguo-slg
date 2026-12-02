@@ -22,7 +22,7 @@ const readRequest = (intent: RecruitV2Intent) => {
   return t.toObject(t.decode(encodeRecruitV2Request(intent)), { longs: String, defaults: true });
 };
 
-describe("dormant Recruit V2 canonical codec", () => {
+describe("Recruit V2 canonical codec", () => {
   it.each([0, 1, 2, 32768, 65537, 4294967295])("preserves uint32 version %s for server comparison", version => {
     expect(readRequest({ ...request(), intent_version: version }).intent_version).toBe(version);
   });
@@ -58,6 +58,9 @@ describe("dormant Recruit V2 canonical codec", () => {
     expect(t.encode(t.fromObject({ acceptance: got })).finish()).toEqual(response());
     expect(Object.keys(got)).toHaveLength(15);
   });
+  it.each([5, 7, 12])("accepts configured recruit unit %s in a committed receipt", unitId => {
+    expect(decodeRecruitV2Response(response({ unit_cfg_id: unitId })).unit_cfg_id).toBe(unitId);
+  });
   it.each(["0", "9007199254740991", "9007199254740992", "9223372036854775807"])("preserves all paid fields at %s", paid => {
     const got = decodeRecruitV2Response(response({ food_paid: paid, wood_paid: paid, iron_paid: paid, stone_paid: paid }));
     expect([got.food_paid, got.wood_paid, got.iron_paid, got.stone_paid]).toEqual([paid, paid, paid, paid]);
@@ -73,7 +76,7 @@ describe("dormant Recruit V2 canonical codec", () => {
   });
   it.each([
     { queue_id: "0" }, { queue_id: "9007199254740992" }, { city_id: "-1" },
-    { unit_cfg_id: 0 }, { unit_cfg_id: 5 }, { count: 0 }, { food_paid: "-1" }, { wood_paid: "-1" },
+    { unit_cfg_id: 0 }, { unit_cfg_id: 13 }, { count: 0 }, { food_paid: "-1" }, { wood_paid: "-1" },
     { iron_paid: "-1" }, { stone_paid: "-1" }, { duration_sec: "0" }, { duration_sec: "9223372037" },
     { initial_status: -1 }, { initial_status: 2 }, { accepted_at_ms: "-62135596800001" },
     { initial_start_at_ms: "-62135596800001" }, { initial_finish_at_ms: "253402300800000" },
