@@ -114,7 +114,7 @@ export function decodeRecruitV2Response(bytes: Uint8Array): RecruitV2Acceptance 
   const a = response.acceptance as Record<string, unknown>;
   const exact = (key: string, min = 0n, max = MAX64) => integer(a[key], min, max, key);
   exact("queue_id", 1n, 9007199254740991n); exact("city_id", 1n);
-  small(a.unit_cfg_id, 1, 4, "unit_cfg_id");
+  small(a.unit_cfg_id, 1, 12, "unit_cfg_id");
   small(a.count, 1, 2147483647, "count");
   for (const key of ["food_paid", "wood_paid", "iron_paid", "stone_paid"]) exact(key);
   const duration = exact("duration_sec", 1n, MAX64 / 1000000000n);
