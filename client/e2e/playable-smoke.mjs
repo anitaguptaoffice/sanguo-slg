@@ -93,8 +93,12 @@ async function main() {
     record("portrait city buildings usable", { detail: "390 × 844, hall and farm opened" });
     const more = page.locator('[data-action="toggle-toolbar-more"]');
     await page.setViewportSize({ width: 900, height: 520 });
+    // ResizeObserver fits the game frame after the browser viewport changes.
+    await page.waitForFunction(() =>
+      Math.abs(document.querySelector("#layout-frame").getBoundingClientRect().width - innerWidth) < 1);
     const nav = page.locator(".main-city-toolbar");
     const primaryButtons = nav.locator(".toolbar-scroll-inner > button");
+    assert.equal(await primaryButtons.count(), 7);
     for (const button of await primaryButtons.all()) {
       const box = await button.boundingBox();
       assert(box && box.x >= 0 && box.x + box.width <= 901 && box.y + box.height <= 521,
