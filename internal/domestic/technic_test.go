@@ -5,6 +5,8 @@ import (
 	"errors"
 	"testing"
 	"time"
+
+	"github.com/anitaguptaoffice/sanguo-slg/internal/platform/db/pgfixture"
 )
 
 func technicHub(t *testing.T) (*Hub, *CityState, *time.Time) {
@@ -19,6 +21,71 @@ func technicHub(t *testing.T) (*Hub, *CityState, *time.Time) {
 		t.Fatal(err)
 	}
 	return h, city, &now
+}
+
+func TestPGResearchPersistsStartAndResumesAfterRestart(t *testing.T) {
+	pool := pgfixture.OpenFullSpecDB(t)
+	ctx := context.Background()
+	now := time.Unix(1799000000, 0)
+	if _, err := pool.Exec(ctx, `
+		INSERT INTO account(account_id,login_name,password_hash) OVERRIDING SYSTEM VALUE VALUES (1,'research','x');
+		INSERT INTO player(server_id,player_id,account_id,display_name) VALUES (1,7,1,'主公');
+		INSERT INTO player_city(server_id,city_id,player_id,name,x,y) VALUES (1,1,7,'主城',60,60),(1,2,7,'分城',61,60);
+		INSERT INTO city_building(server_id,city_id,slot_key,building_cfg_id,level) VALUES
+			(1,1,'hall',1,3),(1,1,'academy',8,3),(1,2,'hall',1,3),(1,2,'academy',8,3);
+		INSERT INTO player_wallet(server_id,player_id,food,wood,stone,iron) VALUES (1,7,10000,10000,10000,10000);
+		INSERT INTO city_production_checkpoint(server_id,city_id,player_id,settled_at) VALUES (1,1,7,now()),(1,2,7,now());`); err != nil {
+		t.Fatal(err)
+	}
+	load := func() *Hub {
+		t.Helper()
+		h := NewHubWithCatalog(func() time.Time { return now }, FullCatalog())
+		h.UseStore(NewPGStore(pool), 1, 0)
+		for _, id := range []int64{1, 2} {
+			if _, err := h.LoadCity(ctx, id, 7); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return h
+	}
+	hub := load()
+	build, err := hub.StartBuildingUpgrade(2, "farm", 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	research, err := hub.StartTechnicResearch(ctx, 1, 1)
+	if err != nil || research.Job.ID == build.JobID {
+		t.Fatalf("research job: %+v %v", research, err)
+	}
+	if _, err := hub.StartTechnicResearch(ctx, 2, 2); !errors.Is(err, ErrResearchBusy) {
+		t.Fatalf("second city bypassed existing job: %v", err)
+	}
+	now = now.Add(10 * time.Second)
+	for _, id := range []int64{1, 2} {
+		if _, err := hub.SettleCity(ctx, id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	reloaded := load()
+	for _, id := range []int64{1, 2} {
+		city, err := reloaded.SnapshotCity(id)
+		if err != nil || city.ResearchJob == nil || !city.ResearchJob.StartedAt.Equal(research.Job.StartedAt) ||
+			!city.ResearchJob.FinishAt.Equal(research.Job.FinishAt) {
+			t.Fatalf("restored city %d: %+v %v", id, city, err)
+		}
+	}
+	now = research.FinishAt.Add(time.Second)
+	reloaded.Tick()
+	var level int
+	if err := pool.QueryRow(ctx, `SELECT level FROM player_research WHERE server_id=1 AND player_id=7 AND tech_cfg_id=1`).Scan(&level); err != nil || level != 1 {
+		t.Fatalf("settled research level=%d error=%v", level, err)
+	}
+	for _, id := range []int64{1, 2} {
+		city, err := reloaded.SnapshotCity(id)
+		if err != nil || city.ResearchJob != nil || city.Research[1] != 1 {
+			t.Fatalf("published city %d: %+v %v", id, city, err)
+		}
+	}
 }
 
 func TestTechnicCatalogCovers28With280Levels(t *testing.T) {
