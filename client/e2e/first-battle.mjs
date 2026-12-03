@@ -1108,6 +1108,13 @@ async function verifyScouting(x, y, player, hero) {
   }
   await page.setViewportSize({ width: 1600, height: 900 });
   await role("world-map-scout").waitFor();
+  await page.waitForFunction(() => {
+    const canvas = document.querySelector('[data-role="world-map-canvas"]');
+    return canvas.clientWidth >= 1500 && canvas.clientHeight >= 700 &&
+      canvas.width === Math.round(canvas.clientWidth * devicePixelRatio) &&
+      canvas.height === Math.round(canvas.clientHeight * devicePixelRatio) &&
+      canvas.getContext("2d").getImageData(canvas.width / 2, canvas.height / 2, 1, 1).data[3] === 255;
+  });
   await shot("map-tile-scouted-desktop");
   await action("world-map-close").click();
 }

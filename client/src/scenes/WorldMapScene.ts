@@ -173,6 +173,7 @@ export class WorldMapScene {
   private fetchTimer: number | null = null;
   private fetchGeneration = 0;
   private renderQueued = false;
+  private canvasResizeObserver: ResizeObserver | undefined;
   private dragging = false;
   private dragMoved = 0;
   private dragLast: { x: number; y: number } | null = null;
@@ -237,6 +238,10 @@ export class WorldMapScene {
     this.canvas.addEventListener("pointerup", this.onPointerUp);
     this.canvas.addEventListener("pointercancel", this.onPointerUp);
     this.canvas.addEventListener("wheel", this.onWheel, { passive: false });
+    if (typeof ResizeObserver !== "undefined") {
+      this.canvasResizeObserver = new ResizeObserver(this.onResize);
+      this.canvasResizeObserver.observe(this.canvas);
+    }
     window.addEventListener("resize", this.onResize);
   }
 
@@ -250,6 +255,8 @@ export class WorldMapScene {
     this.canvas?.removeEventListener("pointerup", this.onPointerUp);
     this.canvas?.removeEventListener("pointercancel", this.onPointerUp);
     this.canvas?.removeEventListener("wheel", this.onWheel);
+    this.canvasResizeObserver?.disconnect();
+    this.canvasResizeObserver = undefined;
     window.removeEventListener("resize", this.onResize);
     this.layer?.remove();
   }
@@ -365,10 +372,12 @@ export class WorldMapScene {
 
   private resizeCanvas(): void {
     const dpr = window.devicePixelRatio || 1;
-    const width = this.canvas.clientWidth || 960;
-    const height = this.canvas.clientHeight || 540;
-    this.canvas.width = Math.max(1, Math.round(width * dpr));
-    this.canvas.height = Math.max(1, Math.round(height * dpr));
+    const { width, height } = this.size();
+    const pixelWidth = Math.max(1, Math.round(width * dpr));
+    const pixelHeight = Math.max(1, Math.round(height * dpr));
+    if (this.canvas.width === pixelWidth && this.canvas.height === pixelHeight) return;
+    this.canvas.width = pixelWidth;
+    this.canvas.height = pixelHeight;
     const ctx = this.canvas.getContext("2d");
     ctx?.setTransform(dpr, 0, 0, dpr, 0, 0);
   }
