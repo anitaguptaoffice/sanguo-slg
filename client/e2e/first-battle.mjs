@@ -1129,6 +1129,18 @@ try {
     const survivors = Number(sql(`SELECT t.count FROM army_troop t JOIN march_order m USING(server_id,army_id)
       WHERE m.server_id=1 AND m.march_id=:'march' AND t.unit_cfg_id=1`, { march }));
     assert(survivors > 0);
+    await action("world-map-close").click();
+    const openingRound = await openReport(report);
+    await role("battle-return-status").filter({ hasText: "战利品归队后入账" }).waitFor();
+    const attacker = role("battle-result-side").and(page.locator('[data-side="attacker"]'));
+    assert.equal(await role("battle-result-title").innerText(), "战斗胜利");
+    assert.equal(await attacker.locator('[data-role="battle-losses"]').innerText(), String(troopCount - survivors));
+    assert.deepEqual(await attacker.locator("progress").evaluate(el => [el.max, el.value]), [troopCount, survivors]);
+    assert.equal(await role("battle-occupation").innerText(), "已占领");
+    await shot("battle-report-returning");
+    await action("open-battlefield").click();
+    await detail.filter({ hasText: "己方" }).waitFor();
+    assert((await detail.innerText()).includes(`(${x + 1}, ${y})`));
     await until("survivors credited to the originating city", () => sql(`SELECT m.march_id FROM march_order m
       JOIN city_troop t ON (t.server_id,t.city_id)=(m.server_id,m.origin_city_id)
       WHERE m.server_id=1 AND m.march_id=:'march' AND m.status=4 AND t.unit_cfg_id=1 AND t.count=:'survivors'`,
@@ -1140,7 +1152,21 @@ try {
     const rounds = JSON.parse(sql(`SELECT detail->'Rounds' FROM battle_report WHERE server_id=1
       AND report_id=:'report' AND attacker_player_id=:'player'`, { report, player }));
     assert(rounds.length >= 2, "settlement must contain multiple real rounds");
-    const firstRound = await openReport(report);
+    const firstRound = await role("replay-caption").innerText();
+    assert.equal(firstRound, openingRound);
+    await role("battle-return-status").filter({ hasText: "战利品已入账" }).waitFor();
+    await shot("battle-report-desktop");
+    await page.setViewportSize({ width: 390, height: 844 });
+    await action("back-to-report-list").waitFor();
+    assert(await role("report-list").isHidden());
+    const mobile = await page.locator('[data-center-panel="battle-report"]').boundingBox();
+    assert(mobile && mobile.x >= 0 && mobile.width >= 360 && mobile.x + mobile.width <= 390);
+    await shot("battle-report-mobile");
+    await action("back-to-report-list").click();
+    assert(await role("report-list").isVisible());
+    await role("report-list").locator(`li[data-report-id="${report}"]`).click();
+    await role("battle-return-status").filter({ hasText: "战利品已入账" }).waitFor();
+    await page.setViewportSize({ width: 1600, height: 900 });
     assert(firstRound.includes("第 " + rounds[0].Round + " 回合"));
     assert.equal(await role("lane-ruler").innerText(), "距离 " + rounds[0].Distance);
     await action("replay-next").click();

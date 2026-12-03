@@ -937,6 +937,11 @@ export class MainCityScene implements Scene {
           this.renderHud();
         },
         onOpenReplayWorldTile: (summary) => { if (currentScene()) this.openWorldTileFromBattleReport(summary); },
+        onOpenBattlefield: (summary) => {
+          if (!currentScene()) return;
+          const coord = extractBattleReportReplayCoord(summary);
+          if (coord) this.worldMap.openAtTile(coord.wx, coord.wy);
+        },
         onListIntelJump: (summary) => { if (currentScene()) this.jumpFromBattleReportListToIntelOrMinimap(summary); },
         filterListSkinAssets: this.assets,
       },
@@ -3571,6 +3576,7 @@ export class MainCityScene implements Scene {
 
   private applyMarchesSnapshot(marches: MarchSummary[]): void {
     this.reconcileReturnedMarchHeroes(marches);
+    this.battleReports?.syncReturnedMarches?.(marches);
     this.minimapMarches = marches;
     const lastId = this.lastMarch?.march_id;
     const last = lastId != null ? marches.find(m => m.march_id === lastId) : undefined;

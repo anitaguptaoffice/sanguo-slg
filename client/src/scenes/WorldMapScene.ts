@@ -203,6 +203,11 @@ export class WorldMapScene {
     return this.opened;
   }
 
+  openAtTile(x: number, y: number): void {
+    this.open(x, y);
+    if (this.opened) void this.selectTile(x, y);
+  }
+
   open(centerX: number, centerY: number): void {
     if (!this.layer) return;
     this.opened = true;

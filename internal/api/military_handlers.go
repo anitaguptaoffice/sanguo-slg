@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"errors"
+	"strconv"
 	"time"
 
 	apicommon "github.com/anitaguptaoffice/sanguo-slg/internal/account/pb/sanguo/common/v1"
@@ -194,11 +195,47 @@ func (s *Server) handleListMarches(ctx context.Context, pkt *commonv1.ClientPack
 		}
 		out = append(out, marchSummaryProto(ref.cityID, order, troops))
 	}
+	s.attachArchivedMarchReports(ctx, pc, out)
 	data, err := marshal(&militaryv1.ListMarchesResponse{Marches: out, Total: total})
 	if err != nil {
 		return nil, err
 	}
 	return okResp(pkt.GetTraceId(), data), nil
+}
+
+func (s *Server) attachArchivedMarchReports(ctx context.Context, pc PlayerContext, marches []*militaryv1.MarchSummary) {
+	pool := s.PlayersPool()
+	if pool == nil {
+		return
+	}
+	var ids []string
+	pending := make(map[string]*militaryv1.MarchSummary)
+	for _, row := range marches {
+		if row.ReportId != 0 || row.Purpose == int32(combat.PurposeScout) ||
+			(row.Phase != militaryv1.MarchPhase_MARCH_PHASE_RETURNING && row.Phase != militaryv1.MarchPhase_MARCH_PHASE_RETURNED) {
+			continue
+		}
+		id := strconv.FormatInt(row.MarchId, 10)
+		ids = append(ids, id)
+		pending[id] = row
+	}
+	if len(ids) == 0 {
+		return
+	}
+	rows, err := pool.Query(ctx, `SELECT detail->>'MarchID', report_id FROM battle_report
+		WHERE server_id=$1 AND attacker_player_id=$2 AND (detail->>'MarchID')=ANY($3::text[])
+		ORDER BY report_id ASC`, pc.ServerID, pc.PlayerID, ids)
+	if err != nil {
+		return
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var marchID string
+		var reportID int64
+		if rows.Scan(&marchID, &reportID) == nil {
+			pending[marchID].ReportId = reportID
+		}
+	}
 }
 
 func parseMarchTroops(trace string, in []*apicommon.CityTroopStack) ([]march.TroopStack, *commonv1.ServerPacket) {
@@ -303,6 +340,7 @@ func marchSummaryProto(cityID int64, o *march.MarchOrder, troops []march.TroopSt
 		ArriveAtMs:       o.ArriveAt.UnixMilli(),
 		ReturnFinishAtMs: returnFinishAtMs,
 		Troops:           troopStacksProtoFromMarch(troops),
+		ReportId:         o.LastReportID,
 	}
 }
 

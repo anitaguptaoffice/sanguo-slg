@@ -521,7 +521,7 @@ type MarchSummary struct {
 	FromY        int32 `protobuf:"varint,5,opt,name=from_y,json=fromY,proto3" json:"from_y,omitempty"`
 	ToX          int32 `protobuf:"varint,6,opt,name=to_x,json=toX,proto3" json:"to_x,omitempty"`
 	ToY          int32 `protobuf:"varint,7,opt,name=to_y,json=toY,proto3" json:"to_y,omitempty"`
-	// 行军目的：1=攻击 2=增援 3=采集（与 march_order.purpose 一致）。
+	// 行军目的：1=攻击 2=侦察 3=掠夺 4=占领（与 march_order.purpose 一致）。
 	Purpose int32 `protobuf:"varint,8,opt,name=purpose,proto3" json:"purpose,omitempty"`
 	// 服务端权威阶段；不得用时间戳推断 RETURNED。详见 MARCH-RETURNED.md。
 	Phase MarchPhase `protobuf:"varint,9,opt,name=phase,proto3,enum=sanguo.military.v1.MarchPhase" json:"phase,omitempty"`
@@ -532,6 +532,7 @@ type MarchSummary struct {
 	ReturnFinishAtMs int64 `protobuf:"varint,12,opt,name=return_finish_at_ms,json=returnFinishAtMs,proto3" json:"return_finish_at_ms,omitempty"`
 	// 当前军团编制。
 	Troops        []*v1.CityTroopStack `protobuf:"bytes,13,rep,name=troops,proto3" json:"troops,omitempty"`
+	ReportId      int64                `protobuf:"varint,14,opt,name=report_id,json=reportId,proto3" json:"report_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -655,6 +656,13 @@ func (x *MarchSummary) GetTroops() []*v1.CityTroopStack {
 		return x.Troops
 	}
 	return nil
+}
+
+func (x *MarchSummary) GetReportId() int64 {
+	if x != nil {
+		return x.ReportId
+	}
+	return 0
 }
 
 // route: military.v1.StartMarch
@@ -1825,17 +1833,80 @@ func (x *BattleRound) GetDefenderUnits() map[int32]int32 {
 	return nil
 }
 
+type BattleReportMarch struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The current return state and march ID are visible only to the attacker.
+	MarchId int64 `protobuf:"varint,1,opt,name=march_id,json=marchId,proto3" json:"march_id,omitempty"`
+	Purpose int32 `protobuf:"varint,2,opt,name=purpose,proto3" json:"purpose,omitempty"`
+	// returning, returned, no_survivors, or absent when unavailable.
+	ReturnState   string `protobuf:"bytes,3,opt,name=return_state,json=returnState,proto3" json:"return_state,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *BattleReportMarch) Reset() {
+	*x = BattleReportMarch{}
+	mi := &file_sanguo_military_v1_military_proto_msgTypes[21]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *BattleReportMarch) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*BattleReportMarch) ProtoMessage() {}
+
+func (x *BattleReportMarch) ProtoReflect() protoreflect.Message {
+	mi := &file_sanguo_military_v1_military_proto_msgTypes[21]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use BattleReportMarch.ProtoReflect.Descriptor instead.
+func (*BattleReportMarch) Descriptor() ([]byte, []int) {
+	return file_sanguo_military_v1_military_proto_rawDescGZIP(), []int{21}
+}
+
+func (x *BattleReportMarch) GetMarchId() int64 {
+	if x != nil {
+		return x.MarchId
+	}
+	return 0
+}
+
+func (x *BattleReportMarch) GetPurpose() int32 {
+	if x != nil {
+		return x.Purpose
+	}
+	return 0
+}
+
+func (x *BattleReportMarch) GetReturnState() string {
+	if x != nil {
+		return x.ReturnState
+	}
+	return ""
+}
+
 type BattleReportView struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Summary       *BattleReportSummary   `protobuf:"bytes,1,opt,name=summary,proto3" json:"summary,omitempty"`
 	Detail        *BattleReportDetail    `protobuf:"bytes,2,opt,name=detail,proto3" json:"detail,omitempty"`
+	March         *BattleReportMarch     `protobuf:"bytes,3,opt,name=march,proto3" json:"march,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *BattleReportView) Reset() {
 	*x = BattleReportView{}
-	mi := &file_sanguo_military_v1_military_proto_msgTypes[21]
+	mi := &file_sanguo_military_v1_military_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1847,7 +1918,7 @@ func (x *BattleReportView) String() string {
 func (*BattleReportView) ProtoMessage() {}
 
 func (x *BattleReportView) ProtoReflect() protoreflect.Message {
-	mi := &file_sanguo_military_v1_military_proto_msgTypes[21]
+	mi := &file_sanguo_military_v1_military_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1860,7 +1931,7 @@ func (x *BattleReportView) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BattleReportView.ProtoReflect.Descriptor instead.
 func (*BattleReportView) Descriptor() ([]byte, []int) {
-	return file_sanguo_military_v1_military_proto_rawDescGZIP(), []int{21}
+	return file_sanguo_military_v1_military_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *BattleReportView) GetSummary() *BattleReportSummary {
@@ -1877,6 +1948,13 @@ func (x *BattleReportView) GetDetail() *BattleReportDetail {
 	return nil
 }
 
+func (x *BattleReportView) GetMarch() *BattleReportMarch {
+	if x != nil {
+		return x.March
+	}
+	return nil
+}
+
 // route: military.v1.GetBattleReport
 // 按 ID 拉取单场战报（含回合明细）。
 type GetBattleReportRequest struct {
@@ -1888,7 +1966,7 @@ type GetBattleReportRequest struct {
 
 func (x *GetBattleReportRequest) Reset() {
 	*x = GetBattleReportRequest{}
-	mi := &file_sanguo_military_v1_military_proto_msgTypes[22]
+	mi := &file_sanguo_military_v1_military_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1900,7 +1978,7 @@ func (x *GetBattleReportRequest) String() string {
 func (*GetBattleReportRequest) ProtoMessage() {}
 
 func (x *GetBattleReportRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_sanguo_military_v1_military_proto_msgTypes[22]
+	mi := &file_sanguo_military_v1_military_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1913,7 +1991,7 @@ func (x *GetBattleReportRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetBattleReportRequest.ProtoReflect.Descriptor instead.
 func (*GetBattleReportRequest) Descriptor() ([]byte, []int) {
-	return file_sanguo_military_v1_military_proto_rawDescGZIP(), []int{22}
+	return file_sanguo_military_v1_military_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *GetBattleReportRequest) GetReportId() int64 {
@@ -1932,7 +2010,7 @@ type GetBattleReportResponse struct {
 
 func (x *GetBattleReportResponse) Reset() {
 	*x = GetBattleReportResponse{}
-	mi := &file_sanguo_military_v1_military_proto_msgTypes[23]
+	mi := &file_sanguo_military_v1_military_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1944,7 +2022,7 @@ func (x *GetBattleReportResponse) String() string {
 func (*GetBattleReportResponse) ProtoMessage() {}
 
 func (x *GetBattleReportResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_sanguo_military_v1_military_proto_msgTypes[23]
+	mi := &file_sanguo_military_v1_military_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1957,7 +2035,7 @@ func (x *GetBattleReportResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetBattleReportResponse.ProtoReflect.Descriptor instead.
 func (*GetBattleReportResponse) Descriptor() ([]byte, []int) {
-	return file_sanguo_military_v1_military_proto_rawDescGZIP(), []int{23}
+	return file_sanguo_military_v1_military_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *GetBattleReportResponse) GetReport() *BattleReportView {
@@ -1979,7 +2057,7 @@ type ListBattleReportsRequest struct {
 
 func (x *ListBattleReportsRequest) Reset() {
 	*x = ListBattleReportsRequest{}
-	mi := &file_sanguo_military_v1_military_proto_msgTypes[24]
+	mi := &file_sanguo_military_v1_military_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1991,7 +2069,7 @@ func (x *ListBattleReportsRequest) String() string {
 func (*ListBattleReportsRequest) ProtoMessage() {}
 
 func (x *ListBattleReportsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_sanguo_military_v1_military_proto_msgTypes[24]
+	mi := &file_sanguo_military_v1_military_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2004,7 +2082,7 @@ func (x *ListBattleReportsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListBattleReportsRequest.ProtoReflect.Descriptor instead.
 func (*ListBattleReportsRequest) Descriptor() ([]byte, []int) {
-	return file_sanguo_military_v1_military_proto_rawDescGZIP(), []int{24}
+	return file_sanguo_military_v1_military_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *ListBattleReportsRequest) GetLimit() int32 {
@@ -2031,7 +2109,7 @@ type ListBattleReportsResponse struct {
 
 func (x *ListBattleReportsResponse) Reset() {
 	*x = ListBattleReportsResponse{}
-	mi := &file_sanguo_military_v1_military_proto_msgTypes[25]
+	mi := &file_sanguo_military_v1_military_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2043,7 +2121,7 @@ func (x *ListBattleReportsResponse) String() string {
 func (*ListBattleReportsResponse) ProtoMessage() {}
 
 func (x *ListBattleReportsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_sanguo_military_v1_military_proto_msgTypes[25]
+	mi := &file_sanguo_military_v1_military_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2056,7 +2134,7 @@ func (x *ListBattleReportsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListBattleReportsResponse.ProtoReflect.Descriptor instead.
 func (*ListBattleReportsResponse) Descriptor() ([]byte, []int) {
-	return file_sanguo_military_v1_military_proto_rawDescGZIP(), []int{25}
+	return file_sanguo_military_v1_military_proto_rawDescGZIP(), []int{26}
 }
 
 func (x *ListBattleReportsResponse) GetReports() []*BattleReportSummary {
@@ -2117,7 +2195,7 @@ const file_sanguo_military_v1_military_proto_rawDesc = "" +
 	"\x14initial_finish_at_ms\x18\r \x01(\x03R\x11initialFinishAtMs\x12'\n" +
 	"\x0fcatalog_version\x18\x0e \x01(\fR\x0ecatalogVersion\x12\x1f\n" +
 	"\vrule_digest\x18\x0f \x01(\fR\n" +
-	"ruleDigest\"\xb9\x03\n" +
+	"ruleDigest\"\xd6\x03\n" +
 	"\fMarchSummary\x12\x19\n" +
 	"\bmarch_id\x18\x01 \x01(\x03R\amarchId\x12\x17\n" +
 	"\aarmy_id\x18\x02 \x01(\x03R\x06armyId\x12$\n" +
@@ -2134,7 +2212,8 @@ const file_sanguo_military_v1_military_proto_rawDesc = "" +
 	"\farrive_at_ms\x18\v \x01(\x03R\n" +
 	"arriveAtMs\x12-\n" +
 	"\x13return_finish_at_ms\x18\f \x01(\x03R\x10returnFinishAtMs\x128\n" +
-	"\x06troops\x18\r \x03(\v2 .sanguo.common.v1.CityTroopStackR\x06troops\"\xbf\x01\n" +
+	"\x06troops\x18\r \x03(\v2 .sanguo.common.v1.CityTroopStackR\x06troops\x12\x1b\n" +
+	"\treport_id\x18\x0e \x01(\x03R\breportId\"\xbf\x01\n" +
 	"\x11StartMarchRequest\x12\x17\n" +
 	"\acity_id\x18\x01 \x01(\x03R\x06cityId\x12\x11\n" +
 	"\x04to_x\x18\x02 \x01(\x05R\x03toX\x12\x11\n" +
@@ -2273,10 +2352,15 @@ const file_sanguo_military_v1_military_proto_rawDesc = "" +
 	"\x05value\x18\x02 \x01(\x05R\x05value:\x028\x01\x1a@\n" +
 	"\x12DefenderUnitsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\x05R\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\x05R\x05value:\x028\x01\"\x95\x01\n" +
+	"\x05value\x18\x02 \x01(\x05R\x05value:\x028\x01\"k\n" +
+	"\x11BattleReportMarch\x12\x19\n" +
+	"\bmarch_id\x18\x01 \x01(\x03R\amarchId\x12\x18\n" +
+	"\apurpose\x18\x02 \x01(\x05R\apurpose\x12!\n" +
+	"\freturn_state\x18\x03 \x01(\tR\vreturnState\"\xd2\x01\n" +
 	"\x10BattleReportView\x12A\n" +
 	"\asummary\x18\x01 \x01(\v2'.sanguo.military.v1.BattleReportSummaryR\asummary\x12>\n" +
-	"\x06detail\x18\x02 \x01(\v2&.sanguo.military.v1.BattleReportDetailR\x06detail\"5\n" +
+	"\x06detail\x18\x02 \x01(\v2&.sanguo.military.v1.BattleReportDetailR\x06detail\x12;\n" +
+	"\x05march\x18\x03 \x01(\v2%.sanguo.military.v1.BattleReportMarchR\x05march\"5\n" +
 	"\x16GetBattleReportRequest\x12\x1b\n" +
 	"\treport_id\x18\x01 \x01(\x03R\breportId\"W\n" +
 	"\x17GetBattleReportResponse\x12<\n" +
@@ -2309,7 +2393,7 @@ func file_sanguo_military_v1_military_proto_rawDescGZIP() []byte {
 }
 
 var file_sanguo_military_v1_military_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_sanguo_military_v1_military_proto_msgTypes = make([]protoimpl.MessageInfo, 40)
+var file_sanguo_military_v1_military_proto_msgTypes = make([]protoimpl.MessageInfo, 41)
 var file_sanguo_military_v1_military_proto_goTypes = []any{
 	(MarchPhase)(0),                   // 0: sanguo.military.v1.MarchPhase
 	(*RecruitTroopRequest)(nil),       // 1: sanguo.military.v1.RecruitTroopRequest
@@ -2333,69 +2417,71 @@ var file_sanguo_military_v1_military_proto_goTypes = []any{
 	(*BattleReportDetail)(nil),        // 19: sanguo.military.v1.BattleReportDetail
 	(*BattleRoundAction)(nil),         // 20: sanguo.military.v1.BattleRoundAction
 	(*BattleRound)(nil),               // 21: sanguo.military.v1.BattleRound
-	(*BattleReportView)(nil),          // 22: sanguo.military.v1.BattleReportView
-	(*GetBattleReportRequest)(nil),    // 23: sanguo.military.v1.GetBattleReportRequest
-	(*GetBattleReportResponse)(nil),   // 24: sanguo.military.v1.GetBattleReportResponse
-	(*ListBattleReportsRequest)(nil),  // 25: sanguo.military.v1.ListBattleReportsRequest
-	(*ListBattleReportsResponse)(nil), // 26: sanguo.military.v1.ListBattleReportsResponse
-	nil,                               // 27: sanguo.military.v1.BattleReportDetail.AttackerCasualtiesEntry
-	nil,                               // 28: sanguo.military.v1.BattleReportDetail.DefenderCasualtiesEntry
-	nil,                               // 29: sanguo.military.v1.BattleReportDetail.FinalAttackerEntry
-	nil,                               // 30: sanguo.military.v1.BattleReportDetail.FinalDefenderEntry
-	nil,                               // 31: sanguo.military.v1.BattleReportDetail.FinalDefensesEntry
-	nil,                               // 32: sanguo.military.v1.BattleReportDetail.FinalAttackerUnitsEntry
-	nil,                               // 33: sanguo.military.v1.BattleReportDetail.FinalDefenderUnitsEntry
-	nil,                               // 34: sanguo.military.v1.BattleReportDetail.AttackerCasualtiesUnitsEntry
-	nil,                               // 35: sanguo.military.v1.BattleReportDetail.DefenderCasualtiesUnitsEntry
-	nil,                               // 36: sanguo.military.v1.BattleRound.AttackerTroopsEntry
-	nil,                               // 37: sanguo.military.v1.BattleRound.DefenderTroopsEntry
-	nil,                               // 38: sanguo.military.v1.BattleRound.DefensesEntry
-	nil,                               // 39: sanguo.military.v1.BattleRound.AttackerUnitsEntry
-	nil,                               // 40: sanguo.military.v1.BattleRound.DefenderUnitsEntry
-	(*v1.CityTroopStack)(nil),         // 41: sanguo.common.v1.CityTroopStack
-	(*v1.ResourceWallet)(nil),         // 42: sanguo.common.v1.ResourceWallet
+	(*BattleReportMarch)(nil),         // 22: sanguo.military.v1.BattleReportMarch
+	(*BattleReportView)(nil),          // 23: sanguo.military.v1.BattleReportView
+	(*GetBattleReportRequest)(nil),    // 24: sanguo.military.v1.GetBattleReportRequest
+	(*GetBattleReportResponse)(nil),   // 25: sanguo.military.v1.GetBattleReportResponse
+	(*ListBattleReportsRequest)(nil),  // 26: sanguo.military.v1.ListBattleReportsRequest
+	(*ListBattleReportsResponse)(nil), // 27: sanguo.military.v1.ListBattleReportsResponse
+	nil,                               // 28: sanguo.military.v1.BattleReportDetail.AttackerCasualtiesEntry
+	nil,                               // 29: sanguo.military.v1.BattleReportDetail.DefenderCasualtiesEntry
+	nil,                               // 30: sanguo.military.v1.BattleReportDetail.FinalAttackerEntry
+	nil,                               // 31: sanguo.military.v1.BattleReportDetail.FinalDefenderEntry
+	nil,                               // 32: sanguo.military.v1.BattleReportDetail.FinalDefensesEntry
+	nil,                               // 33: sanguo.military.v1.BattleReportDetail.FinalAttackerUnitsEntry
+	nil,                               // 34: sanguo.military.v1.BattleReportDetail.FinalDefenderUnitsEntry
+	nil,                               // 35: sanguo.military.v1.BattleReportDetail.AttackerCasualtiesUnitsEntry
+	nil,                               // 36: sanguo.military.v1.BattleReportDetail.DefenderCasualtiesUnitsEntry
+	nil,                               // 37: sanguo.military.v1.BattleRound.AttackerTroopsEntry
+	nil,                               // 38: sanguo.military.v1.BattleRound.DefenderTroopsEntry
+	nil,                               // 39: sanguo.military.v1.BattleRound.DefensesEntry
+	nil,                               // 40: sanguo.military.v1.BattleRound.AttackerUnitsEntry
+	nil,                               // 41: sanguo.military.v1.BattleRound.DefenderUnitsEntry
+	(*v1.CityTroopStack)(nil),         // 42: sanguo.common.v1.CityTroopStack
+	(*v1.ResourceWallet)(nil),         // 43: sanguo.common.v1.ResourceWallet
 }
 var file_sanguo_military_v1_military_proto_depIdxs = []int32{
-	41, // 0: sanguo.military.v1.RecruitTroopResponse.troop:type_name -> sanguo.common.v1.CityTroopStack
-	42, // 1: sanguo.military.v1.RecruitTroopResponse.wallet:type_name -> sanguo.common.v1.ResourceWallet
+	42, // 0: sanguo.military.v1.RecruitTroopResponse.troop:type_name -> sanguo.common.v1.CityTroopStack
+	43, // 1: sanguo.military.v1.RecruitTroopResponse.wallet:type_name -> sanguo.common.v1.ResourceWallet
 	5,  // 2: sanguo.military.v1.RecruitTroopV2Response.acceptance:type_name -> sanguo.military.v1.RecruitAcceptance
 	0,  // 3: sanguo.military.v1.MarchSummary.phase:type_name -> sanguo.military.v1.MarchPhase
-	41, // 4: sanguo.military.v1.MarchSummary.troops:type_name -> sanguo.common.v1.CityTroopStack
-	41, // 5: sanguo.military.v1.StartMarchRequest.troops:type_name -> sanguo.common.v1.CityTroopStack
+	42, // 4: sanguo.military.v1.MarchSummary.troops:type_name -> sanguo.common.v1.CityTroopStack
+	42, // 5: sanguo.military.v1.StartMarchRequest.troops:type_name -> sanguo.common.v1.CityTroopStack
 	6,  // 6: sanguo.military.v1.StartMarchResponse.march:type_name -> sanguo.military.v1.MarchSummary
-	41, // 7: sanguo.military.v1.StartMarchResponse.city_troops:type_name -> sanguo.common.v1.CityTroopStack
+	42, // 7: sanguo.military.v1.StartMarchResponse.city_troops:type_name -> sanguo.common.v1.CityTroopStack
 	6,  // 8: sanguo.military.v1.RecallMarchResponse.march:type_name -> sanguo.military.v1.MarchSummary
 	6,  // 9: sanguo.military.v1.SpeedupMarchResponse.march:type_name -> sanguo.military.v1.MarchSummary
 	6,  // 10: sanguo.military.v1.ListMarchesResponse.marches:type_name -> sanguo.military.v1.MarchSummary
 	17, // 11: sanguo.military.v1.BattleLoot.items:type_name -> sanguo.military.v1.BattleLootItem
 	21, // 12: sanguo.military.v1.BattleReportDetail.rounds:type_name -> sanguo.military.v1.BattleRound
-	27, // 13: sanguo.military.v1.BattleReportDetail.attacker_casualties:type_name -> sanguo.military.v1.BattleReportDetail.AttackerCasualtiesEntry
-	28, // 14: sanguo.military.v1.BattleReportDetail.defender_casualties:type_name -> sanguo.military.v1.BattleReportDetail.DefenderCasualtiesEntry
-	29, // 15: sanguo.military.v1.BattleReportDetail.final_attacker:type_name -> sanguo.military.v1.BattleReportDetail.FinalAttackerEntry
-	30, // 16: sanguo.military.v1.BattleReportDetail.final_defender:type_name -> sanguo.military.v1.BattleReportDetail.FinalDefenderEntry
+	28, // 13: sanguo.military.v1.BattleReportDetail.attacker_casualties:type_name -> sanguo.military.v1.BattleReportDetail.AttackerCasualtiesEntry
+	29, // 14: sanguo.military.v1.BattleReportDetail.defender_casualties:type_name -> sanguo.military.v1.BattleReportDetail.DefenderCasualtiesEntry
+	30, // 15: sanguo.military.v1.BattleReportDetail.final_attacker:type_name -> sanguo.military.v1.BattleReportDetail.FinalAttackerEntry
+	31, // 16: sanguo.military.v1.BattleReportDetail.final_defender:type_name -> sanguo.military.v1.BattleReportDetail.FinalDefenderEntry
 	16, // 17: sanguo.military.v1.BattleReportDetail.attacker_hero:type_name -> sanguo.military.v1.BattleHeroSummary
 	16, // 18: sanguo.military.v1.BattleReportDetail.defender_hero:type_name -> sanguo.military.v1.BattleHeroSummary
 	18, // 19: sanguo.military.v1.BattleReportDetail.loot:type_name -> sanguo.military.v1.BattleLoot
-	31, // 20: sanguo.military.v1.BattleReportDetail.final_defenses:type_name -> sanguo.military.v1.BattleReportDetail.FinalDefensesEntry
-	32, // 21: sanguo.military.v1.BattleReportDetail.final_attacker_units:type_name -> sanguo.military.v1.BattleReportDetail.FinalAttackerUnitsEntry
-	33, // 22: sanguo.military.v1.BattleReportDetail.final_defender_units:type_name -> sanguo.military.v1.BattleReportDetail.FinalDefenderUnitsEntry
-	34, // 23: sanguo.military.v1.BattleReportDetail.attacker_casualties_units:type_name -> sanguo.military.v1.BattleReportDetail.AttackerCasualtiesUnitsEntry
-	35, // 24: sanguo.military.v1.BattleReportDetail.defender_casualties_units:type_name -> sanguo.military.v1.BattleReportDetail.DefenderCasualtiesUnitsEntry
-	36, // 25: sanguo.military.v1.BattleRound.attacker_troops:type_name -> sanguo.military.v1.BattleRound.AttackerTroopsEntry
-	37, // 26: sanguo.military.v1.BattleRound.defender_troops:type_name -> sanguo.military.v1.BattleRound.DefenderTroopsEntry
+	32, // 20: sanguo.military.v1.BattleReportDetail.final_defenses:type_name -> sanguo.military.v1.BattleReportDetail.FinalDefensesEntry
+	33, // 21: sanguo.military.v1.BattleReportDetail.final_attacker_units:type_name -> sanguo.military.v1.BattleReportDetail.FinalAttackerUnitsEntry
+	34, // 22: sanguo.military.v1.BattleReportDetail.final_defender_units:type_name -> sanguo.military.v1.BattleReportDetail.FinalDefenderUnitsEntry
+	35, // 23: sanguo.military.v1.BattleReportDetail.attacker_casualties_units:type_name -> sanguo.military.v1.BattleReportDetail.AttackerCasualtiesUnitsEntry
+	36, // 24: sanguo.military.v1.BattleReportDetail.defender_casualties_units:type_name -> sanguo.military.v1.BattleReportDetail.DefenderCasualtiesUnitsEntry
+	37, // 25: sanguo.military.v1.BattleRound.attacker_troops:type_name -> sanguo.military.v1.BattleRound.AttackerTroopsEntry
+	38, // 26: sanguo.military.v1.BattleRound.defender_troops:type_name -> sanguo.military.v1.BattleRound.DefenderTroopsEntry
 	20, // 27: sanguo.military.v1.BattleRound.actions:type_name -> sanguo.military.v1.BattleRoundAction
-	38, // 28: sanguo.military.v1.BattleRound.defenses:type_name -> sanguo.military.v1.BattleRound.DefensesEntry
-	39, // 29: sanguo.military.v1.BattleRound.attacker_units:type_name -> sanguo.military.v1.BattleRound.AttackerUnitsEntry
-	40, // 30: sanguo.military.v1.BattleRound.defender_units:type_name -> sanguo.military.v1.BattleRound.DefenderUnitsEntry
+	39, // 28: sanguo.military.v1.BattleRound.defenses:type_name -> sanguo.military.v1.BattleRound.DefensesEntry
+	40, // 29: sanguo.military.v1.BattleRound.attacker_units:type_name -> sanguo.military.v1.BattleRound.AttackerUnitsEntry
+	41, // 30: sanguo.military.v1.BattleRound.defender_units:type_name -> sanguo.military.v1.BattleRound.DefenderUnitsEntry
 	15, // 31: sanguo.military.v1.BattleReportView.summary:type_name -> sanguo.military.v1.BattleReportSummary
 	19, // 32: sanguo.military.v1.BattleReportView.detail:type_name -> sanguo.military.v1.BattleReportDetail
-	22, // 33: sanguo.military.v1.GetBattleReportResponse.report:type_name -> sanguo.military.v1.BattleReportView
-	15, // 34: sanguo.military.v1.ListBattleReportsResponse.reports:type_name -> sanguo.military.v1.BattleReportSummary
-	35, // [35:35] is the sub-list for method output_type
-	35, // [35:35] is the sub-list for method input_type
-	35, // [35:35] is the sub-list for extension type_name
-	35, // [35:35] is the sub-list for extension extendee
-	0,  // [0:35] is the sub-list for field type_name
+	22, // 33: sanguo.military.v1.BattleReportView.march:type_name -> sanguo.military.v1.BattleReportMarch
+	23, // 34: sanguo.military.v1.GetBattleReportResponse.report:type_name -> sanguo.military.v1.BattleReportView
+	15, // 35: sanguo.military.v1.ListBattleReportsResponse.reports:type_name -> sanguo.military.v1.BattleReportSummary
+	36, // [36:36] is the sub-list for method output_type
+	36, // [36:36] is the sub-list for method input_type
+	36, // [36:36] is the sub-list for extension type_name
+	36, // [36:36] is the sub-list for extension extendee
+	0,  // [0:36] is the sub-list for field type_name
 }
 
 func init() { file_sanguo_military_v1_military_proto_init() }
@@ -2409,7 +2495,7 @@ func file_sanguo_military_v1_military_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_sanguo_military_v1_military_proto_rawDesc), len(file_sanguo_military_v1_military_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   40,
+			NumMessages:   41,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

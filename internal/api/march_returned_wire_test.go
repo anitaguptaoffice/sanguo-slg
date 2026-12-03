@@ -24,7 +24,7 @@ func TestReturnedMarchWireContract(t *testing.T) {
 		}
 	}
 	fields := (&militaryv1.MarchSummary{}).ProtoReflect().Descriptor().Fields()
-	names := []protoreflect.Name{"march_id", "army_id", "origin_city_id", "from_x", "from_y", "to_x", "to_y", "purpose", "phase", "depart_at_ms", "arrive_at_ms", "return_finish_at_ms", "troops"}
+	names := []protoreflect.Name{"march_id", "army_id", "origin_city_id", "from_x", "from_y", "to_x", "to_y", "purpose", "phase", "depart_at_ms", "arrive_at_ms", "return_finish_at_ms", "troops", "report_id"}
 	if fields.Len() != len(names) {
 		t.Fatalf("summary field count: %d", fields.Len())
 	}
