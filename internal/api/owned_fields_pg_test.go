@@ -19,6 +19,7 @@ func TestPGOwnedFieldsGateway(t *testing.T) {
 		t.Fatal(err)
 	}
 	svc.Wild = wild
+	svc.Gathers = world.NewGatherService(pool, wild)
 	if _, err := pool.Exec(ctx, `
 		INSERT INTO account(account_id, login_name, password_hash) OVERRIDING SYSTEM VALUE VALUES (1, 'of', 'x');
 		INSERT INTO player(server_id, player_id, account_id, display_name) VALUES (1, 7, 1, '领主');
@@ -53,6 +54,16 @@ func TestPGOwnedFieldsGateway(t *testing.T) {
 	if field.GetX() != 30 || field.GetName() != "森林 Lv3" || field.GetBonusPercent() != 10 {
 		t.Fatalf("field: %+v", field)
 	}
+	bonuses := field.GetProductionBonuses()
+	if len(bonuses) != 1 || bonuses[0].GetResource() != "wood" || bonuses[0].GetPercent() != 10 {
+		t.Fatalf("production bonuses: %v", bonuses)
+	}
+	if fields.GetFieldLimit() != 1 || fields.GetGatherFoodCost() != 500 || fields.GetGatherDurationSec() != 3600 {
+		t.Fatalf("field limits and gather terms: %v", &fields)
+	}
+	if bonus := srv.ownedFieldBonus(ctx, 1, 100); bonus != [4]int64{0, 10, 0, 0} {
+		t.Fatalf("city production bonuses: %v", bonus)
+	}
 	if foreign := list(200); foreign.GetCode() != int32(commonv1.ErrorCode_WORLD_CITY_NOT_FOUND) {
 		t.Fatalf("foreign city code %d", foreign.GetCode())
 	}
@@ -67,6 +78,9 @@ func TestPGOwnedFieldsGateway(t *testing.T) {
 	var result worldv1.AbandonFieldResponse
 	if err := unmarshal(abandon.GetData(), &result); err != nil || !result.GetAbandoned() {
 		t.Fatalf("abandon result: %+v %v", &result, err)
+	}
+	if bonus := srv.ownedFieldBonus(ctx, 1, 100); bonus != [4]int64{} {
+		t.Fatalf("city production bonuses after abandonment: %v", bonus)
 	}
 	if again := list(100); again.GetCode() != 0 {
 		t.Fatalf("list after abandon: %+v", again)

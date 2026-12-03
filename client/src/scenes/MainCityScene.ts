@@ -757,11 +757,7 @@ export class MainCityScene implements Scene {
       onMarchTarget: (destination, purpose) => this.prefillMarchTargetFromWorld(destination, purpose),
       onTrackMarch: (marchId, cityId) => this.marchList.trackOnMap(marchId, cityId),
       onCloseTracking: () => this.marchList?.closeMapTracking() ?? false,
-      onOpenWorldAtTile: (x, y) => {
-        this.world.openAndFocusTile(x, y);
-        this.status = `已在「世界」面板定位格点 (${x}, ${y})`;
-        this.renderHud();
-      },
+      onOpenWorldAtTile: (x, y, prepare) => this.world.openOwnedField(x, y, prepare),
       assets: this.assets,
     });
     this.worldMap.attach();
@@ -1083,6 +1079,13 @@ export class MainCityScene implements Scene {
         },
         getSelectedIntelMarch: () => this.marchList.getSelectedMarch(),
         getIntelPanelRoot: () => this.marchList.getRoot(),
+        onLocateOwnedField: (x, y) => this.worldMap.openAtTile(x, y, { source: "fields" }),
+        onOwnedFieldEconomyChanged: () => {
+          if (!currentScene()) return;
+          this.cityStateFetch.clear();
+          void this.cityStatePoll.pollOnce();
+          void this.refreshMarchFormHeroes();
+        },
         getMarchesSnapshot: () => {
           const fromPanel = this.marchList.getMarches();
           return fromPanel.length ? fromPanel : this.minimapMarches;
@@ -1314,6 +1317,7 @@ export class MainCityScene implements Scene {
     this.hudTodoBadgePoll?.tick(dt);
     this.chatUnreadPoll?.tick(dt);
     this.marchArrivalPoll?.tick(dt);
+    this.world?.tickGatherCountdowns();
     this.minimapMarchRefreshAccum += dt;
     if (this.minimapMarchRefreshAccum >= MINIMAP_MARCH_REFRESH_S) {
       this.minimapMarchRefreshAccum = 0;

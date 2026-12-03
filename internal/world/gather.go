@@ -156,14 +156,17 @@ func (g *GatherService) List(ctx context.Context, sid int32, playerID int64, cit
 	if limit <= 0 || limit > 50 {
 		limit = 20
 	}
-	query := `SELECT gather_id,player_id,city_id,hero_id,x,y,terrain,level,start_at,finish_at,status,reward
+	query := `WITH gathers AS (
+		SELECT gather_id,player_id,city_id,hero_id,x,y,terrain,level,start_at,finish_at,status,reward,
+		       row_number() OVER (PARTITION BY status ORDER BY gather_id DESC) AS status_rank
 		FROM field_gather WHERE server_id = $1 AND player_id = $2`
 	args := []any{sid, playerID}
 	if cityID > 0 {
 		query += ` AND city_id = $3`
 		args = append(args, cityID)
 	}
-	query += ` ORDER BY gather_id DESC LIMIT ` + strconv.Itoa(limit)
+	query += `) SELECT gather_id,player_id,city_id,hero_id,x,y,terrain,level,start_at,finish_at,status,reward
+		FROM gathers WHERE status = 1 OR status_rank <= ` + strconv.Itoa(limit) + ` ORDER BY gather_id DESC`
 	rows, err := g.Pool.Query(ctx, query, args...)
 	if err != nil {
 		return nil, err

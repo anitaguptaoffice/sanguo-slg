@@ -35,7 +35,8 @@ func TestPGFieldGatherLifecycle(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if gather.Level != 4 || gather.Terrain != world.TerrainForest || gather.FinishAt != now.Add(time.Hour) {
+	if gather.Level != 4 || gather.Terrain != world.TerrainForest || gather.HeroID != 11 ||
+		!gather.StartAt.Equal(now) || !gather.FinishAt.Equal(now.Add(time.Hour)) {
 		t.Fatalf("gather: %+v", gather)
 	}
 	if gather.Reward.Food != 320 || gather.Reward.Wood != 560 || len(gather.Reward.Items) != 1 ||
@@ -73,5 +74,22 @@ func TestPGFieldGatherLifecycle(t *testing.T) {
 	list, err := svc.List(ctx, 1, 7, 100, 10)
 	if err != nil || len(list) != 1 || list[0].Status != 2 {
 		t.Fatalf("list: %+v %v", list, err)
+	}
+
+	active, err := svc.Start(ctx, 1, 7, 100, 12, 30, 40)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `
+		INSERT INTO field_gather (server_id,gather_id,player_id,city_id,hero_id,x,y,terrain,level,start_at,finish_at,status,reward)
+		SELECT server_id,nextval('field_gather_id_seq'),player_id,city_id,hero_id,x,y,terrain,level,start_at,finish_at,status,reward
+		FROM field_gather CROSS JOIN generate_series(1, 21)
+		WHERE server_id=1 AND gather_id=$1`, claimed.GatherID); err != nil {
+		t.Fatal(err)
+	}
+	list, err = svc.List(ctx, 1, 7, 100, 20)
+	if err != nil || len(list) != 21 || list[0].Status != 2 || list[20].GatherID != active.GatherID ||
+		!list[20].StartAt.Equal(active.StartAt) {
+		t.Fatalf("active gather must survive the history limit: %+v %v", list, err)
 	}
 }

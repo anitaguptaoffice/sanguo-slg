@@ -45,7 +45,7 @@ export type GatewayPort = {
   getWorldTileDetail(x: number, y: number): Promise<unknown>;
   listOwnedFields(cityId: number): Promise<unknown>;
   abandonField(cityId: number, x: number, y: number): Promise<unknown>;
-  startFieldGather(cityId: number, x: number, y: number): Promise<unknown>;
+  startFieldGather(cityId: number, x: number, y: number, heroId?: number): Promise<unknown>;
   listFieldGathers(cityId: number): Promise<unknown>;
   claimFieldGather(gatherId: number): Promise<unknown>;
   createCity(serverId: number, name: string, x: number, y: number): Promise<unknown>;
@@ -558,12 +558,12 @@ export class GatewayClient implements GatewayPort {
     );
   }
 
-  async startFieldGather(cityId: number, x: number, y: number) {
+  async startFieldGather(cityId: number, x: number, y: number, heroId?: number) {
     const { StartFieldGatherResponse } = getTypes();
     return this.rpc(
       Routes.StartFieldGather,
       "StartFieldGatherRequest",
-      { city_id: cityId, x, y },
+      { city_id: cityId, x, y, ...(heroId && { hero_id: heroId }) },
       StartFieldGatherResponse,
       true,
     );
