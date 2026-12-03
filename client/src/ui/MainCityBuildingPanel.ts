@@ -1,3 +1,4 @@
+import { buildingNamesUnlockedAtHallLevel } from "@/net/buildingUpgradeCatalog";
 import { openCenterPanel } from "@/ui/centerPanelForeground";
 import type { CityBuilding, MainCitySession, ResourceWallet } from "@/net/bootstrapSession";
 import {
@@ -189,6 +190,7 @@ export class MainCityBuildingPanel {
             </div>
           </div>
           <dl class="building-upgrade-compare" data-role="build-compare"></dl>
+          <p class="building-upgrade-unlock" data-role="build-unlock" hidden></p>
           <p class="building-upgrade-preview" data-role="build-preview"></p>
           <div class="building-prerequisite-row hidden" data-role="build-prerequisite-row">
             <span data-role="build-prerequisite" id="build-prerequisite" role="status"></span>
@@ -196,6 +198,7 @@ export class MainCityBuildingPanel {
           </div>
           <p class="build-form-error hidden" data-role="build-form-error" role="alert"></p>
           <div class="building-panel-actions">
+            <button type="button" class="art-btn-primary" data-action="open-barracks-recruit" hidden>募兵</button>
             <button type="button" class="art-btn-primary art-btn-primary-full" data-action="confirm-upgrade" aria-describedby="build-prerequisite" disabled>
               确认升级
             </button>
@@ -479,6 +482,9 @@ export class MainCityBuildingPanel {
     const titleEl = this.panel.querySelector('[data-role="build-title"]');
     const levelEl = this.panel.querySelector('[data-role="build-level"]');
     const previewEl = this.panel.querySelector('[data-role="build-preview"]');
+    const unlockEl = this.panel.querySelector<HTMLElement>('[data-role="build-unlock"]');
+    const recruit = this.panel.querySelector<HTMLButtonElement>('[data-action="open-barracks-recruit"]');
+    if (unlockEl) unlockEl.hidden = true;
     const prerequisiteEl = this.panel.querySelector('[data-role="build-prerequisite"]');
     const btn = this.panel.querySelector<HTMLButtonElement>('[data-action="confirm-upgrade"]');
     const demolishBtn = this.panel.querySelector<HTMLButtonElement>('[data-action="demolish-building"]');
@@ -486,14 +492,18 @@ export class MainCityBuildingPanel {
 
     const label = this.slotLabels[slotKey] ?? slotKey;
     titleEl.textContent = label;
+    this.panel.dataset.buildingSlot = slotKey;
     const building = this.buildingForSlot(slotKey);
     const level = building?.level ?? 0;
+    if (recruit) recruit.hidden = slotKey !== "barracks" || level < 1;
     const descEl = this.panel.querySelector('[data-role="build-desc"]');
     const iconEl = this.panel.querySelector('[data-role="build-icon"]');
     if (iconEl) iconEl.textContent = label.slice(0, 1);
     if (descEl) {
       descEl.textContent =
-        level > 0
+        slotKey === "hall" ? "提升城内建筑的等级上限，开放新的建筑。"
+          : slotKey === "barracks" ? "在军营训练士卒，完工后可直接募兵。"
+          : level > 0
           ? `${label}提供内政、军事或经济加成，升级可解锁更高等级效果。`
           : `此地可建造${label}，请先确认官府等级与资源是否充足。`;
     }
@@ -580,6 +590,11 @@ export class MainCityBuildingPanel {
 
     previewEl.classList.remove(PANEL_STATE_CHROME_CLASS);
     previewEl.removeAttribute("data-panel-state");
+    if (slotKey === "hall" && unlockEl) {
+      const unlocked = buildingNamesUnlockedAtHallLevel(preview.targetLevel);
+      unlockEl.textContent = unlocked.length ? `完工后可建${unlocked.join("、")}` : "";
+      unlockEl.hidden = unlocked.length === 0;
+    }
     const costLine = formatBuildUpgradeCostLine(
       preview.targetLevel,
       preview.cost,

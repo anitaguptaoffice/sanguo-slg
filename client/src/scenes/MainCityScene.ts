@@ -490,7 +490,8 @@ export class MainCityScene implements Scene {
       () => `${this.gateway.getSessionId()}:${this.session?.serverId}:${this.session?.player.player_id}`);
     this.cityStatePoll = new CityStatePoll({
       fetch: this.cityStateFetch,
-      isPanelVisible: () => this.citySceneMode === "outer" || this.isAnyPanelVisible(),
+      isPanelVisible: () => this.citySceneMode === "outer" || this.isAnyPanelVisible() ||
+        (this.isCourtyardView() && !!this.session?.buildings.some(building => (building.upgrade_finish_at_ms ?? 0) > 0)),
       onState: (state) => { if (currentScene()) this.applyCityStatePoll(state); },
     });
     this.hudTodoBadgePoll = new HudTodoBadgePoll({
@@ -647,7 +648,7 @@ export class MainCityScene implements Scene {
     parent.classList.add("main-city-frame");
     this.slotUpgradeOverlay = new MainCitySlotUpgradeOverlay(parent.querySelector<HTMLElement>("#city-stage") ?? parent);
     this.slotUpgradeOverlay.setSlots(this.citySceneMode === "outer" ? [] : citySlotsForMode("inner"));
-    this.slotUpgradeOverlay.attach();
+    this.slotUpgradeOverlay.attach((slotKey) => this.activateMainCitySlot(slotKey));
     this.domesticSlotStrip = new MainCityDomesticSlotStrip(
       parent,
       SLOT_LABEL,
@@ -1113,6 +1114,12 @@ export class MainCityScene implements Scene {
       },
     );
     this.buildingPanel.attach();
+    this.buildingPanel.getRoot().addEventListener("click", (event) => {
+      if (!(event.target instanceof Element) || !event.target.closest('[data-action="open-barracks-recruit"]')) return;
+      this.buildingPanel.close();
+      this.openMilitaryPanel();
+      this.syncMilitaryPanel();
+    });
     this.cityOfficePanel = new MainCityCityOfficePanel({
       onAppoint: (heroId) => void this.appointCityChief(heroId),
       onClear: () => void this.clearCityChief(),
@@ -1276,7 +1283,7 @@ export class MainCityScene implements Scene {
     this.domesticSlotStrip?.detach();
     this.slotUpgradeOverlay?.detach();
     this.hud?.classList.remove("city-hud", "art-chrome-hud");
-    this.layoutFrame?.classList.remove("main-city-frame", "city-outer");
+    this.layoutFrame?.classList.remove("main-city-frame", "city-courtyard", "city-outer");
     this.disposeToolbarDrawer?.();
     this.toolbar?.remove();
     this.militaryPanel?.remove();
@@ -2254,7 +2261,7 @@ export class MainCityScene implements Scene {
   }
 
   private slotAtPoint(point: { x: number; y: number }): MainCitySlotDef | undefined {
-    if (this.citySceneMode === "outer") return undefined;
+    if (this.citySceneMode === "outer" || this.isCourtyardView()) return undefined;
     let top: MainCitySlotDef | undefined;
     for (const slot of citySlotsForMode(this.citySceneMode)) {
       if (this.pointInRect(point, slot.hit) && (!top || slot.z > top.z)) top = slot;
@@ -2279,7 +2286,8 @@ export class MainCityScene implements Scene {
     this.resetBuildSubmitState();
     this.queuePanels.clearBuildSlotHighlight();
     this.activeDomesticSlotKey = key;
-    const pressedSlot = this.domesticSlotStrip?.getStripRoot().querySelector<HTMLElement>("button:focus");
+    const pressedSlot = this.domesticSlotStrip?.getStripRoot().querySelector<HTMLElement>("button:focus") ??
+      this.slotUpgradeOverlay?.getCourtyardTrigger(key);
     this.buildingPanel.selectSlot(key, {
       dismissTrigger: pressedSlot ?? this.buildingDismissTrigger(),
     });
@@ -3306,9 +3314,18 @@ export class MainCityScene implements Scene {
     return this.layoutFrame.querySelector(".content-panel:not(.hidden)") !== null;
   }
 
+  private isCourtyardView(): boolean {
+    return this.citySceneMode === "inner" && (buildingBySlot(this.session?.buildings, "hall")?.level ?? 0) >= 1 &&
+      !!this.assets?.getImageForAsset("mc.bg.starter_courtyard.v1");
+  }
+
   private syncSlotUpgradeOverlay(): void {
+    const courtyard = this.isCourtyardView();
+    this.layoutFrame?.classList.toggle("city-courtyard", courtyard);
     this.layoutFrame?.classList.toggle("city-outer", this.citySceneMode === "outer");
-    this.slotUpgradeOverlay?.sync(this.session?.buildings, Date.now());
+    this.slotUpgradeOverlay?.setCourtyardView(courtyard);
+    if (this.citySceneMode === "inner") this.slotUpgradeOverlay?.sync(this.session?.buildings, Date.now());
+    this.domesticSlotStrip?.setCourtyardDirectory(courtyard);
     this.domesticSlotStrip?.sync();
   }
 
@@ -3779,6 +3796,8 @@ export class MainCityScene implements Scene {
         const idx = this.session.buildings.findIndex((b) => b.slot_key === slotKey);
         if (idx >= 0) this.session.buildings[idx] = res.building;
         else this.session.buildings.push(res.building);
+        this.syncSlotUpgradeOverlay();
+        this.buildingPanel.sync();
       }
       await this.refreshState(current);
       if (!current()) return;
@@ -4119,19 +4138,21 @@ export class MainCityScene implements Scene {
     const vp = this.getViewport();
     c2d.save();
     const outer = this.citySceneMode === "outer";
-    const fieldArt = outer && (this.assets.getImageForAsset("mc.bg.outer_fields.v1") ?? this.assets.getImageForAsset("mc.bg.plateau.v1"));
-    if (fieldArt) {
-      const { naturalWidth, naturalHeight } = fieldArt.img;
+    const backdrop = outer
+      ? this.assets.getImageForAsset("mc.bg.outer_fields.v1") ?? this.assets.getImageForAsset("mc.bg.plateau.v1")
+      : this.isCourtyardView() ? this.assets.getImageForAsset("mc.bg.starter_courtyard.v1") : undefined;
+    if (backdrop) {
+      const { naturalWidth, naturalHeight } = backdrop.img;
       const scale = Math.max(vp.cssWidth / naturalWidth, vp.cssHeight / naturalHeight);
       const width = naturalWidth * scale;
       const height = naturalHeight * scale;
-      c2d.drawImage(fieldArt.img, (vp.cssWidth - width) / 2, (vp.cssHeight - height) / 2, width, height);
+      c2d.drawImage(backdrop.img, (vp.cssWidth - width) / 2, (vp.cssHeight - height) / 2, width, height);
     }
     applyLayoutTransform(c2d, vp);
 
     // HUD / toolbar chrome is DOM-only (ART-CHROME-006); canvas leaves top/bottom clear.
 
-    if (!outer) {
+    if (!outer && !backdrop) {
       const bg = this.assets.getImageForAsset("mc.bg.courtyard.v1") ?? this.assets.getImageForAsset("mc.bg.plateau.v1");
       if (bg) {
         c2d.drawImage(bg.img, 0, STAGE_TOP_Y, LAYOUT_FRAME.w, STAGE_HEIGHT);

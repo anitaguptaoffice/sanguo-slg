@@ -74,9 +74,13 @@ async function main() {
     await shot("city");
     await page.setViewportSize({ width: 390, height: 844 });
     const cityPlots = page.getByRole("navigation", { name: "内城建筑" });
+    const hall = page.locator('[data-action="open-courtyard-hall"]');
+    await hall.waitFor();
+    assert(!(await cityPlots.isVisible()));
+    await shot("city-portrait");
+    await page.locator('[data-action="toggle-city-directory"]').click();
     await cityPlots.waitFor();
     assert.equal(await cityPlots.getByRole("button").count(), 16);
-    await shot("city-portrait");
     await cityPlots.locator('[data-slot-key="hall"]').click();
     const building = page.locator(".building-panel:not(.hidden)");
     await building.waitFor();

@@ -9,7 +9,7 @@ const flush = () => new Promise((r) => setTimeout(r, 0));
 function setup() {
   let generation = 1;
   let session: any = { serverId: 1, player: { player_id: 1 }, cityId: 1,
-    buildings: [{ slot_key: "farm", building_cfg_id: 2, level: 1, upgrade_finish_at_ms: Date.now() + 30000 }],
+    buildings: [{ slot_key: "farm", building_cfg_id: 2, level: 1, upgrade_started_at_ms: Date.now() - 10000, upgrade_finish_at_ms: Date.now() + 30000 }],
     bag: [{ item_cfg_id: 2003, quantity: 2 }], wallet: {}, cityTroops: [] };
   const quests: any[] = [{ quest_cfg_id: 1032, state: 2, progress_current: 0, progress_target: 2 }];
   const gateway = { getSessionGeneration: () => generation, useConsumable: vi.fn(),
