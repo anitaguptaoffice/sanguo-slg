@@ -62,7 +62,7 @@ export type GatewayPort = {
   payCityOfficeSalary(cityId: number): Promise<unknown>;
   rewardCityOfficeHero(cityId: number, heroId: number): Promise<unknown>;
   listWallDefenses(cityId: number): Promise<unknown>;
-  buildWallDefense(cityId: number, defenseType: number): Promise<unknown>;
+  buildWallDefense(cityId: number, defenseType: number, count?: number): Promise<unknown>;
   healWounded(cityId: number, unitCfgId: number, count: number): Promise<unknown>;
   listHistoricalHeroes(cityId: number): Promise<unknown>;
   searchHistoricalHero(cityId: number, npcCfgId: number): Promise<unknown>;
@@ -691,9 +691,9 @@ export class GatewayClient implements GatewayPort {
     return this.rpc(Routes.ListWallDefenses, "ListWallDefensesRequest", { city_id: cityId }, ListWallDefensesResponse, true);
   }
 
-  async buildWallDefense(cityId: number, defenseType: number) {
+  async buildWallDefense(cityId: number, defenseType: number, count?: number) {
     const { BuildWallDefenseResponse } = getTypes();
-    return this.rpc(Routes.BuildWallDefense, "BuildWallDefenseRequest", { city_id: cityId, defense_type: defenseType }, BuildWallDefenseResponse, true);
+    return this.rpc(Routes.BuildWallDefense, "BuildWallDefenseRequest", { city_id: cityId, defense_type: defenseType, count }, BuildWallDefenseResponse, true);
   }
 
   async healWounded(cityId: number, unitCfgId: number, count: number) {

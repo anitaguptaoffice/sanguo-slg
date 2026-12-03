@@ -19,20 +19,19 @@ func TestWallDefensesBuildAndCapacity(t *testing.T) {
 	if err != nil || len(rows) != 5 || area != 40 || used != 0 {
 		t.Fatalf("initial: %+v %d %d %v", rows, area, used, err)
 	}
-	rows, area, used, err = h.BuildWallDefense(context.Background(), 1, 1)
+	rows, area, used, err = h.BuildWallDefense(context.Background(), 1, 1, 1)
 	if err != nil || rows[0].Count != 1 || used != 1 {
 		t.Fatalf("trap: %+v %d %d %v", rows, area, used, err)
 	}
-	for i := 0; i < 7; i++ {
-		if _, _, _, err = h.BuildWallDefense(context.Background(), 1, 3); err != nil {
-			t.Fatalf("tower %d: %v", i, err)
-		}
+	rows, _, used, err = h.BuildWallDefense(context.Background(), 1, 3, 7)
+	if err != nil || rows[2].Count != 7 || used != 36 {
+		t.Fatalf("tower batch: %+v %d %v", rows, used, err)
 	}
-	if _, _, _, err = h.BuildWallDefense(context.Background(), 1, 3); err != ErrWallCapacity {
+	if _, _, _, err = h.BuildWallDefense(context.Background(), 1, 3, 1); err != ErrWallCapacity {
 		t.Fatalf("capacity: %v", err)
 	}
-	if city.Wallet.Food >= 10000 {
-		t.Fatal("build did not spend resources")
+	if want := (Resources{Food: 9120, Wood: 9240, Stone: 9440, Iron: 9650}); city.Wallet != want {
+		t.Fatalf("wallet after successful and rejected batches = %+v, want %+v", city.Wallet, want)
 	}
 }
 
@@ -43,7 +42,7 @@ func TestWallDefensesRequireWall(t *testing.T) {
 	if err := h.RegisterCity(city); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, _, err := h.BuildWallDefense(context.Background(), 1, 1); err != ErrWallUnavailable {
+	if _, _, _, err := h.BuildWallDefense(context.Background(), 1, 1, 1); err != ErrWallUnavailable {
 		t.Fatalf("without wall: %v", err)
 	}
 }

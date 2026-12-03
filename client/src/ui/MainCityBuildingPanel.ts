@@ -1,6 +1,7 @@
 import { buildingNamesUnlockedAtHallLevel } from "@/net/buildingUpgradeCatalog";
 import { openCenterPanel } from "@/ui/centerPanelForeground";
-import type { CityBuilding, MainCitySession, ResourceWallet } from "@/net/bootstrapSession";
+import type { CityBuilding, CityTroopStack, MainCitySession, ResourceWallet } from "@/net/bootstrapSession";
+import { unitLabel } from "@/net/militaryFormat";
 import {
   buildSubmitButtonDisabled,
   buildSubmitButtonLabel,
@@ -59,7 +60,13 @@ export type CityOfficeRow = {
 };
 
 export type OfficeHeroOption = { hero_id?: number; name?: string; level?: number; status?: number };
-export type WallDefenseRow = { defense_type?: number; name?: string; count?: number; space?: number };
+export type WallDefenseRow = { defense_type?: number; name?: string; count?: number; space?: number; cost?: ResourceWallet };
+export type WallView = {
+  defenses?: WallDefenseRow[]; wall_area?: number; area_used?: number; wallet?: ResourceWallet;
+  wounded_troops?: CityTroopStack[]; heal_gold_per_unit?: number;
+};
+type WallPane = "defenses" | "recovery" | "expand";
+export type WallAction = "build-defense" | "heal-wounded";
 export type MarketOfferRow = {
   offer_id?: number; seller_city_id?: number; seller_name?: string; resource_type?: number;
   amount?: number; price_milli?: number; gold_total?: number; distance?: number;
@@ -133,9 +140,12 @@ export class MainCityBuildingPanel {
   private visibleTechnicRows = new Map<number, HTMLButtonElement>();
   private offices: CityOfficeRow[] = [];
   private officeHeroes: OfficeHeroOption[] = [];
-  private wallDefenses: WallDefenseRow[] = [];
-  private wallArea = 0;
-  private wallUsed = 0;
+  private wall: WallView | null = null;
+  private renderedWall: WallView | null = null;
+  private wallPane: WallPane = "expand";
+  private wallBusy = false;
+  private defenseType = 0;
+  private woundedUnit = 0;
   private market: MarketView | null = null;
   private marketPane: MarketPane = "expand";
   private merchantDirection: "buy" | "sell" = "buy";
@@ -175,7 +185,7 @@ export class MainCityBuildingPanel {
     private readonly onDemolish?: (slotKey: string) => void,
     private readonly onResearchTechnic?: (tid: number) => void,
     private readonly onOfficeAction?: (action: string, office: number, heroId: number) => void,
-    private readonly onWallAction?: (action: string, defenseType: number, unitId: number) => void,
+    private readonly onWallAction?: (action: WallAction, typeId: number, count: number) => void,
     private readonly onMarketAction?: (action: string, resourceType: number, amount: number, priceMilli: number, hours: number, offerId: number) => void,
     private readonly onTacticAction?: (unitCfgId: number, targetType: number, hold: boolean) => void,
     private readonly onRunDrill?: () => void,
@@ -220,6 +230,11 @@ export class MainCityBuildingPanel {
         <button type="button" data-warehouse-tab="stock">库存与保护</button>
         <button type="button" data-warehouse-tab="expand">扩建仓库</button>
       </div>
+      <div class="wall-view-switch" data-role="wall-view-switch" aria-label="城墙功能" role="group" hidden>
+        <button type="button" data-wall-tab="defenses">布防</button>
+        <button type="button" data-wall-tab="recovery">伤兵</button>
+        <button type="button" data-wall-tab="expand">扩建城墙</button>
+      </div>
       <div class="panel-scroll-body" data-role="building-scroll">
         <div class="building-detail-card">
           <div class="building-detail-head">
@@ -247,13 +262,47 @@ export class MainCityBuildingPanel {
             </button>
           </div>
         </div>
-        <div class="wall-defenses hidden" data-role="wall-defenses">
-          <h4>城墙城防</h4>
-          <p data-role="wall-status"></p>
-          <div class="city-civic-actions" data-role="wall-build-buttons"></div>
-          <h4>伤兵治疗</h4>
-          <p data-role="wounded-status"></p>
-          <div class="city-civic-actions" data-role="wounded-buttons"></div>
+        <div class="wall-section" data-role="wall-defenses" hidden>
+          <div class="wall-heading">
+            <h4 data-role="wall-heading"></h4>
+            <button type="button" data-action="refresh-wall">刷新</button>
+          </div>
+          <p class="wall-feedback" data-role="wall-feedback" role="status"></p>
+          <section class="wall-pane" data-wall-pane="defenses" hidden>
+            <div class="wall-capacity">
+              <div><strong data-role="wall-status"></strong><span data-role="wall-free"></span></div>
+              <progress data-role="wall-capacity" aria-label="城防容量占用"></progress>
+            </div>
+            <div class="wall-options" data-role="wall-build-options" role="group" aria-label="城防工事"></div>
+            <div class="wall-draft" data-role="wall-build-form" hidden>
+              <h4 data-role="wall-defense-title"></h4>
+              <div class="wall-quantity">
+                <label>建造数量 <input type="number" min="1" step="1" value="1" data-field="wall-build-count"></label>
+                <button type="button" data-wall-max="defenses" disabled>最大</button>
+              </div>
+              <dl class="wall-costs">${RESOURCE_NAMES.map(([key, name]) => `<div data-wall-cost="${key}"><dt>${name}</dt><dd></dd></div>`).join("")}</dl>
+              <p class="wall-draft-summary" data-role="wall-build-space"></p>
+              <p class="wall-problem" data-role="wall-build-problem" aria-live="polite"></p>
+              <button type="button" class="art-btn-primary" data-action="build-defense" disabled>建造工事</button>
+            </div>
+          </section>
+          <section class="wall-pane" data-wall-pane="recovery" hidden>
+            <div class="wall-capacity wall-recovery-overview">
+              <div><strong data-role="wounded-status"></strong><span data-role="wounded-gold"></span></div>
+            </div>
+            <div class="wall-options" data-role="wounded-options" role="group" aria-label="有伤兵的兵种"></div>
+            <div class="wall-draft" data-role="wall-heal-form" hidden>
+              <h4 data-role="wall-heal-title"></h4>
+              <div class="wall-health"><span data-role="wall-heal-ready"></span><progress data-role="wall-heal-meter" aria-label="该兵种的伤兵比例"></progress></div>
+              <div class="wall-quantity">
+                <label>治疗人数 <input type="number" min="1" step="1" value="1" data-field="wall-heal-count"></label>
+                <button type="button" data-wall-max="recovery" disabled>最大</button>
+              </div>
+              <p class="wall-draft-summary" data-role="wall-heal-quote"></p>
+              <p class="wall-problem" data-role="wall-heal-problem" aria-live="polite"></p>
+              <button type="button" class="art-btn-primary" data-action="heal-wounded" disabled>治疗伤兵</button>
+            </div>
+          </section>
         </div>
         <div class="market-section hidden" data-role="market">
           <div class="market-overview">
@@ -305,6 +354,7 @@ export class MainCityBuildingPanel {
           </section>
         </div>
         <div class="drill-tactics hidden" data-role="drill-tactics">
+          <button type="button" class="product-btn-ghost" data-action="open-wounded">查看与治疗伤兵</button>
           <h4>校场战术</h4>
           <p data-role="drill-status"></p>
           <label>兵种 <select data-field="tactic-troop">
@@ -496,6 +546,7 @@ export class MainCityBuildingPanel {
     this.panel.addEventListener("change", () => this.updateCampaignFormationState());
     this.panel.querySelector('[data-field="technic-search"]')?.addEventListener("input", () => this.renderTechnics());
     this.panel.querySelector('[data-field="technic-category"]')?.addEventListener("change", () => this.renderTechnics());
+    this.wallRole("wall-defenses").addEventListener("input", () => this.renderWallDraft());
     const market = this.panel.querySelector<HTMLElement>('[data-role="market"]')!;
     market.addEventListener("input", () => this.updateMarketDrafts());
     market.addEventListener("change", event => {
@@ -532,7 +583,7 @@ export class MainCityBuildingPanel {
     this.selectedSlotKey = null;
   }
 
-  selectSlot(slotKey: string, opts?: { dismissTrigger?: HTMLElement | null }): void {
+  selectSlot(slotKey: string, opts?: { dismissTrigger?: HTMLElement | null; wallPane?: WallPane }): void {
     this.selectedSlotKey = slotKey.trim() || null;
     if (this.selectedSlotKey === "academy") {
       this.selectedAcademyView = (this.buildingForSlot("academy")?.level ?? 0) > 0 ? "research" : "expand";
@@ -542,6 +593,9 @@ export class MainCityBuildingPanel {
     }
     if (this.selectedSlotKey === "warehouse") {
       this.warehousePane = (this.buildingForSlot("warehouse")?.level ?? 0) > 0 ? "stock" : "expand";
+    }
+    if (this.selectedSlotKey === "wall") {
+      this.wallPane = opts?.wallPane ?? ((this.buildingForSlot("wall")?.level ?? 0) > 0 ? "defenses" : "expand");
     }
     openCenterPanel(this.panel);
     resetCenterPanelViewportScroll(this.panel);
@@ -669,9 +723,7 @@ export class MainCityBuildingPanel {
     const officesEl = this.panel.querySelector<HTMLElement>('[data-role="city-offices"]');
     officesEl?.classList.toggle("hidden", slotKey !== "recruit_hall");
     if (slotKey === "recruit_hall") this.renderOffices();
-    const wallEl = this.panel.querySelector<HTMLElement>('[data-role="wall-defenses"]');
-    wallEl?.classList.toggle("hidden", slotKey !== "wall");
-    if (slotKey === "wall") this.renderWall();
+    this.syncWallPane();
     const marketEl = this.panel.querySelector<HTMLElement>('[data-role="market"]');
     marketEl?.classList.toggle("hidden", slotKey !== "market");
     this.syncMarketPane(slotKey === "market");
@@ -763,57 +815,194 @@ export class MainCityBuildingPanel {
     }
   }
 
-  setWallDefenses(rows: WallDefenseRow[], area: number, used: number): void {
-    this.wallDefenses = rows;
-    this.wallArea = area;
-    this.wallUsed = used;
+  onRefreshWall?: () => void;
+
+  setWall(view: WallView | null): void {
+    this.wall = view;
+    this.renderWall();
+  }
+
+  applyWallBuild(result: Pick<WallView, "defenses" | "wall_area" | "area_used" | "wallet">): void {
+    if (!this.wall) return;
+    this.setWall({ ...this.wall, ...result, wallet: { ...result.wallet, gold: this.wall.wallet?.gold } });
+  }
+
+  applyWallRecovery(unitId: number, ready: number, wounded: number, gold: number): void {
+    if (!this.wall) return;
+    const rows = this.wall.wounded_troops ?? [];
+    this.setWall({ ...this.wall, wallet: { ...this.wall.wallet, gold }, wounded_troops: rows.map(row =>
+      row.unit_cfg_id === unitId ? { unit_cfg_id: unitId, count: ready, wounded } : row) });
+  }
+
+  setWallFeedback(busy: boolean, message: string, error = false): void {
+    this.wallBusy = busy;
+    const feedback = this.wallRole("wall-feedback");
+    feedback.textContent = message;
+    feedback.dataset.error = String(error);
+    this.renderWall();
+  }
+
+  private wallRole<T extends HTMLElement = HTMLElement>(role: string): T {
+    return this.panel.querySelector<T>(`[data-role="${role}"]`)!;
+  }
+
+  private wallCountInput(pane: "defenses" | "recovery"): HTMLInputElement {
+    const field = pane === "defenses" ? "wall-build-count" : "wall-heal-count";
+    return this.panel.querySelector<HTMLInputElement>(`[data-field="${field}"]`)!;
+  }
+
+  private syncWallPane(): void {
+    const active = this.selectedSlotKey === "wall";
+    const switcher = this.wallRole("wall-view-switch");
+    switcher.hidden = !active;
+    this.wallRole("wall-defenses").hidden = !active || this.wallPane === "expand";
+    if (!active) {
+      delete this.panel.dataset.wallView;
+      return;
+    }
+    this.panel.dataset.wallView = this.wallPane;
+    for (const tab of switcher.querySelectorAll<HTMLButtonElement>("[data-wall-tab]")) {
+      tab.setAttribute("aria-pressed", String(tab.dataset.wallTab === this.wallPane));
+    }
+    for (const pane of this.panel.querySelectorAll<HTMLElement>("[data-wall-pane]")) {
+      pane.hidden = pane.dataset.wallPane !== this.wallPane;
+    }
     this.renderWall();
   }
 
   private renderWall(): void {
-    const section = this.panel?.querySelector<HTMLElement>('[data-role="wall-defenses"]');
-    if (!section || section.classList.contains("hidden")) return;
-    const status = section.querySelector<HTMLElement>('[data-role="wall-status"]');
-    const build = section.querySelector<HTMLElement>('[data-role="wall-build-buttons"]');
-    const wounded = section.querySelector<HTMLElement>('[data-role="wounded-status"]');
-    const woundBtns = section.querySelector<HTMLElement>('[data-role="wounded-buttons"]');
-    if (!status || !build || !wounded || !woundBtns) return;
-    status.textContent = `墙区 ${this.wallUsed}/${this.wallArea} · ` +
-      this.wallDefenses.map((d) => `${d.name}×${d.count ?? 0}`).join(" ");
-    build.innerHTML = "";
-    for (const row of this.wallDefenses) {
-      const button = document.createElement("button");
-      button.type = "button";
-      button.dataset.action = "build-defense";
-      button.dataset.defenseType = String(row.defense_type ?? 0);
-      const icon = this.defenseIcon?.(row.defense_type);
-      if (icon) {
-        const img = document.createElement("img");
-        img.src = icon;
-        img.width = 24;
-        img.height = 24;
-        img.alt = "";
-        img.style.verticalAlign = "middle";
-        img.style.marginRight = "4px";
-        button.appendChild(img);
+    if (this.selectedSlotKey !== "wall" || this.wallPane === "expand") return;
+    const defenses = this.wall?.defenses ?? [];
+    const injured = this.wall?.wounded_troops?.filter(row => (row.wounded ?? 0) > 0) ?? [];
+    const totalWounded = injured.reduce((sum, row) => sum + (row.wounded ?? 0), 0);
+    const area = this.wall?.wall_area ?? 0;
+    const used = this.wall?.area_used ?? 0;
+    this.wallRole("wall-heading").textContent = this.wallPane === "defenses" ? "城防工事" : "伤兵治疗";
+    this.panel.querySelector<HTMLButtonElement>('[data-action="refresh-wall"]')!.disabled = this.wallBusy;
+    this.wallRole("wall-status").textContent = !this.wall ? "城防容量待同步" : area > 0 ? `占用 ${used} / ${area}` : "建成城墙后可布防";
+    this.wallRole("wall-free").textContent = area > 0 ? `剩余 ${Math.max(0, area - used)}` : "";
+    const capacity = this.wallRole<HTMLProgressElement>("wall-capacity");
+    capacity.hidden = !area;
+    capacity.max = Math.max(1, area);
+    capacity.value = used;
+    this.wallRole("wounded-status").textContent = !this.wall ? "伤兵待同步" : totalWounded ? `伤兵 ${formatPanelNumber(totalWounded)} 人` : "当前没有伤兵";
+    this.wallRole("wounded-gold").textContent = this.wall ? `黄金 ${formatPanelNumber(this.wall.wallet?.gold ?? 0)}` : "";
+    if (this.renderedWall !== this.wall) {
+      if (!defenses.some(row => row.defense_type === this.defenseType)) {
+        this.defenseType = defenses[0]?.defense_type ?? 0;
+        this.wallCountInput("defenses").value = "1";
       }
-      button.append(`建造${row.name}`);
-      build.appendChild(button);
+      if (!injured.some(row => row.unit_cfg_id === this.woundedUnit)) {
+        this.woundedUnit = injured[0]?.unit_cfg_id ?? 0;
+        this.wallCountInput("recovery").value = "1";
+      }
+      this.wallRole("wall-build-options").replaceChildren(...(area ? defenses : []).map(row => this.wallOption(
+        "defenseType", row.defense_type ?? 0, row.name ?? "工事", `已建 ${formatPanelNumber(row.count ?? 0)}`, this.defenseIcon?.(row.defense_type),
+      )));
+      this.wallRole("wounded-options").replaceChildren(...injured.map(row => this.wallOption(
+        "unitId", row.unit_cfg_id ?? 0, unitLabel(row.unit_cfg_id ?? 0), `${formatPanelNumber(row.wounded ?? 0)} 人受伤`,
+      )));
+      this.renderedWall = this.wall;
     }
-    const troops = this.getSession()?.cityTroops ?? [];
-    const woundedKnown = troops.filter((t) => (t.wounded ?? 0) > 0);
-    wounded.textContent = woundedKnown.length
-      ? "点击兵种消耗黄金治疗全部伤兵"
-      : "伤兵数据按兵种查询；点击兵种尝试治疗";
-    woundBtns.innerHTML = "";
-    for (let unitId = 1; unitId <= 12; unitId++) {
-      const button = document.createElement("button");
-      button.type = "button";
-      button.dataset.action = "heal-wounded";
-      button.dataset.unitId = String(unitId);
-      button.textContent = `治疗兵种#${unitId}`;
-      woundBtns.appendChild(button);
+    this.renderWallDraft();
+  }
+
+  private wallOption(key: "defenseType" | "unitId", id: number, name: string, detail: string, icon?: string): HTMLButtonElement {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.dataset[key] = String(id);
+    if (icon) {
+      const image = document.createElement("img");
+      image.src = icon;
+      image.width = 30;
+      image.height = 30;
+      image.alt = "";
+      button.append(image);
     }
+    const title = document.createElement("strong");
+    title.textContent = name;
+    const caption = document.createElement("small");
+    caption.textContent = detail;
+    button.append(title, caption);
+    return button;
+  }
+
+  private renderWallDraft(): void {
+    if (this.wallPane === "defenses") this.renderDefenseDraft();
+    if (this.wallPane === "recovery") this.renderRecoveryDraft();
+  }
+
+  private renderDefenseDraft(): void {
+    const selected = this.wall?.defenses?.find(row => row.defense_type === this.defenseType);
+    const free = Math.max(0, (this.wall?.wall_area ?? 0) - (this.wall?.area_used ?? 0));
+    this.wallRole("wall-build-form").hidden = !selected || !this.wall?.wall_area;
+    if (!selected || !this.wall?.wall_area) return;
+    for (const button of this.wallRole("wall-build-options").querySelectorAll("button")) {
+      button.setAttribute("aria-pressed", String(Number(button.dataset.defenseType) === this.defenseType));
+    }
+    const count = readPositiveInteger(this.wallCountInput("defenses"));
+    const space = selected.space ?? 0;
+    const occupied = count * space;
+    let max = space > 0 ? Math.floor(free / space) : 0;
+    const missing: string[] = [];
+    const wallet = this.wall.wallet;
+    for (const [key, label] of RESOURCE_NAMES) {
+      const cost = selected.cost?.[key] ?? 0;
+      const stock = wallet?.[key] ?? 0;
+      if (cost > 0) max = Math.min(max, Math.floor(stock / cost));
+      const amount = count * cost;
+      if (amount > stock) missing.push(`${label} ${formatPanelNumber(amount - stock)}`);
+      const row = this.panel.querySelector<HTMLElement>(`[data-wall-cost="${key}"]`)!;
+      row.hidden = !cost;
+      row.dataset.short = String(amount > stock);
+      row.querySelector("dd")!.textContent = count ? formatPanelNumber(amount) : "—";
+    }
+    this.wallRole("wall-defense-title").textContent = `建造${selected.name ?? "工事"}`;
+    this.wallRole("wall-build-space").textContent = count && occupied <= free
+      ? `占用 ${formatPanelNumber(occupied)} · 建成后剩余 ${formatPanelNumber(free - occupied)}`
+      : `每座占用 ${space}`;
+    const problem = !count ? "请输入大于 0 的整数。" : occupied > free ? `城防空间不足，最多还可容纳 ${Math.floor(free / Math.max(1, space))} 座。`
+      : missing.length ? `还缺 ${missing.join("、")}。` : "";
+    this.wallRole("wall-build-problem").textContent = problem;
+    const button = this.setWallDraftActions("defenses", "build-defense", max, !!problem);
+    button.textContent = count ? `建造 ${formatPanelNumber(count)} 座${selected.name ?? "工事"}` : "建造工事";
+  }
+
+  private renderRecoveryDraft(): void {
+    const troop = this.wall?.wounded_troops?.find(row => row.unit_cfg_id === this.woundedUnit && (row.wounded ?? 0) > 0);
+    this.wallRole("wall-heal-form").hidden = !troop;
+    if (!troop) return;
+    for (const button of this.wallRole("wounded-options").querySelectorAll("button")) {
+      button.setAttribute("aria-pressed", String(Number(button.dataset.unitId) === this.woundedUnit));
+    }
+    const wounded = troop.wounded ?? 0;
+    const ready = troop.count ?? 0;
+    const gold = this.wall?.wallet?.gold ?? 0;
+    const price = this.wall?.heal_gold_per_unit ?? 0;
+    const count = readPositiveInteger(this.wallCountInput("recovery"));
+    const cost = price * count;
+    const available = Math.min(wounded, 2_147_483_647 - ready);
+    const max = price > 0 ? Math.min(available, Math.floor(gold / price)) : 0;
+    this.wallRole("wall-heal-title").textContent = `治疗${unitLabel(this.woundedUnit)}`;
+    this.wallRole("wall-heal-ready").textContent = `可出战 ${formatPanelNumber(ready)} 人 · 伤兵 ${formatPanelNumber(wounded)} 人`;
+    const health = this.wallRole<HTMLProgressElement>("wall-heal-meter");
+    health.max = ready + wounded;
+    health.value = wounded;
+    this.wallRole("wall-heal-quote").textContent = price > 0 ? `${price} 金 / 人${count ? ` · 应付 ${formatPanelNumber(cost)} 金` : ""}` : "价格待同步";
+    const problem = !count ? "请输入大于 0 的整数。" : count > available ? `最多可治疗 ${formatPanelNumber(available)} 人。`
+      : price <= 0 ? "请刷新后查看治疗价格。" : cost > gold ? `还差 ${formatPanelNumber(cost - gold)} 金。` : "";
+    this.wallRole("wall-heal-problem").textContent = problem;
+    const button = this.setWallDraftActions("recovery", "heal-wounded", max, !!problem);
+    button.textContent = count ? `治疗 ${formatPanelNumber(count)} 人` : "治疗伤兵";
+  }
+
+  private setWallDraftActions(pane: "defenses" | "recovery", action: WallAction, max: number, invalid: boolean): HTMLButtonElement {
+    const maximum = this.panel.querySelector<HTMLButtonElement>(`[data-wall-max="${pane}"]`)!;
+    maximum.value = String(max);
+    maximum.disabled = this.wallBusy || max < 1;
+    const submit = this.panel.querySelector<HTMLButtonElement>(`[data-action="${action}"]`)!;
+    submit.disabled = this.wallBusy || invalid || max < 1;
+    return submit;
   }
 
   setMarket(view: MarketView | null): string {
@@ -1252,7 +1441,7 @@ export class MainCityBuildingPanel {
     const canTrade = !this.marketBusy && (m?.market_level ?? 0) > 0;
     const marketLevelPending = this.marketBusy && (m?.market_level ?? 0) !== (this.buildingForSlot("market")?.level ?? 0);
     const gold = m?.gold ?? 0;
-    const amount = readMarketInteger(this.marketInput<HTMLInputElement>("market-amount"));
+    const amount = readPositiveInteger(this.marketInput<HTMLInputElement>("market-amount"));
     const resource = Number(this.marketInput("market-resource").value);
     const stock = this.stockOf(resource);
     const price = this.marketPrice(resource);
@@ -1268,13 +1457,13 @@ export class MainCityBuildingPanel {
     else if (!amount) problem = "请输入正整数数量";
     else if (total === null) problem = "数量超出允许范围";
     else if (total === 0) problem = "数量太少，卖出所得不足 1 金";
-    else if (limit > 0 && total > limit) problem = `单笔交易上限 ${marketNumber(limit)} 金`;
-    else if (isBuy && total > gold) problem = `还差 ${marketNumber(total - gold)} 金`;
-    else if (!isBuy && amount > stock) problem = `库存还差 ${marketNumber(amount - stock)}`;
-    this.marketText("merchant-unit-price", price ? `${marketNumber(price / 1000)} 金 / 单位` : "—");
-    this.marketText("merchant-stock", m ? marketNumber(stock) : "—");
+    else if (limit > 0 && total > limit) problem = `单笔交易上限 ${formatPanelNumber(limit)} 金`;
+    else if (isBuy && total > gold) problem = `还差 ${formatPanelNumber(total - gold)} 金`;
+    else if (!isBuy && amount > stock) problem = `库存还差 ${formatPanelNumber(amount - stock)}`;
+    this.marketText("merchant-unit-price", price ? `${formatPanelNumber(price / 1000)} 金 / 单位` : "—");
+    this.marketText("merchant-stock", m ? formatPanelNumber(stock) : "—");
     this.marketText("merchant-total-label", isBuy ? "应付黄金" : "可得黄金");
-    this.marketText("merchant-total", total === null ? "—" : `${marketNumber(total)} 金`);
+    this.marketText("merchant-total", total === null ? "—" : `${formatPanelNumber(total)} 金`);
     this.marketText("merchant-problem", problem);
     for (const mode of ["buy", "sell"] as const) {
       const choice = this.panel.querySelector<HTMLButtonElement>(`[data-merchant-mode="${mode}"]`)!;
@@ -1285,7 +1474,7 @@ export class MainCityBuildingPanel {
     }
 
     const offerResource = Number(this.marketInput("offer-resource").value);
-    const offerAmount = readMarketInteger(this.marketInput<HTMLInputElement>("offer-amount"));
+    const offerAmount = readPositiveInteger(this.marketInput<HTMLInputElement>("offer-amount"));
     const priceInput = this.marketInput<HTMLInputElement>("offer-price");
     const offerPrice = priceInput.value && priceInput.validity.valid ? Math.round(priceInput.valueAsNumber * 1000) : 0;
     const quote = m?.resource_quotes?.find(item => item.resource_type === offerResource);
@@ -1299,13 +1488,13 @@ export class MainCityBuildingPanel {
     else if (m && !m.market_level) offerProblem = "建成市场后可挂单";
     else if (capacity > 0 && (m?.own_offers?.length ?? 0) >= capacity) offerProblem = "挂单名额已满";
     else if (!offerAmount || !offerPrice) offerProblem = "请输入出售数量和最多三位小数的单价";
-    else if (maxAmount > 0 && offerAmount > maxAmount) offerProblem = `单笔最多挂出 ${marketNumber(maxAmount)} 单位`;
-    else if (offerAmount > offerStock) offerProblem = `库存还差 ${marketNumber(offerAmount - offerStock)}`;
+    else if (maxAmount > 0 && offerAmount > maxAmount) offerProblem = `单笔最多挂出 ${formatPanelNumber(maxAmount)} 单位`;
+    else if (offerAmount > offerStock) offerProblem = `库存还差 ${formatPanelNumber(offerAmount - offerStock)}`;
     else if (minPrice > 0 && (offerPrice < minPrice || offerPrice > maxPrice)) offerProblem = "单价超出允许范围";
-    this.marketText("offer-price-range", minPrice > 0 ? `${marketNumber(minPrice / 1000)}–${marketNumber(maxPrice / 1000)} 金` : "—");
+    this.marketText("offer-price-range", minPrice > 0 ? `${formatPanelNumber(minPrice / 1000)}–${formatPanelNumber(maxPrice / 1000)} 金` : "—");
     const offerTotal = offerAmount * offerPrice;
     this.marketText("offer-proceeds", offerAmount && offerPrice && Number.isSafeInteger(offerTotal)
-      ? `${marketNumber(Math.ceil(offerTotal / 1000))} 金` : "—");
+      ? `${formatPanelNumber(Math.ceil(offerTotal / 1000))} 金` : "—");
     this.marketText("offer-problem", offerProblem);
     this.panel.querySelector<HTMLButtonElement>('[data-action="create-offer"]')!.disabled = !canTrade || !!offerProblem;
   }
@@ -1314,7 +1503,7 @@ export class MainCityBuildingPanel {
     const section = this.panel?.querySelector<HTMLElement>('[data-role="market"]');
     if (!section || section.classList.contains("hidden")) return;
     const m = this.market;
-    this.marketText("market-status", m ? `黄金 ${marketNumber(m.gold ?? 0)}` : "市场报价待同步");
+    this.marketText("market-status", m ? `黄金 ${formatPanelNumber(m.gold ?? 0)}` : "市场报价待同步");
     section.querySelector<HTMLButtonElement>('[data-action="refresh-market"]')!.disabled = this.marketBusy;
     const listingCount = m?.own_offers?.length ?? 0;
     const deliveryCount = m?.deliveries?.length ?? 0;
@@ -1340,7 +1529,7 @@ export class MainCityBuildingPanel {
       row.className = "market-delivery";
       row.dataset.deliveryId = String(delivery.offer_id ?? 0);
       row.innerHTML = '<strong></strong><span></span><progress max="100" aria-label="商队运输进度"></progress>';
-      row.querySelector("strong")!.textContent = `${this.resourceName(delivery.resource_type)} ×${marketNumber(delivery.amount ?? 0)}`;
+      row.querySelector("strong")!.textContent = `${this.resourceName(delivery.resource_type)} ×${formatPanelNumber(delivery.amount ?? 0)}`;
       return row;
     });
   }
@@ -1366,19 +1555,19 @@ export class MainCityBuildingPanel {
     const row = document.createElement("article");
     row.className = "market-offer-row";
     row.innerHTML = '<div><strong></strong><small></small></div><div><b></b><button type="button"></button></div>';
-    row.querySelector("strong")!.textContent = `${this.resourceName(offer.resource_type)} ×${marketNumber(offer.amount ?? 0)}`;
-    const price = `${marketNumber((offer.price_milli ?? 0) / 1000)} 金 / 单位`;
+    row.querySelector("strong")!.textContent = `${this.resourceName(offer.resource_type)} ×${formatPanelNumber(offer.amount ?? 0)}`;
+    const price = `${formatPanelNumber((offer.price_milli ?? 0) / 1000)} 金 / 单位`;
     row.querySelector("small")!.textContent = own ?
       [price, offer.range_hours ? `可见运距 ${offer.range_hours} 小时` : ""].filter(Boolean).join(" · ") :
       `${offer.seller_name || "玩家"} · ${price} · 运输 ${formatUpgradeDurationSec(offer.deliver_seconds ?? 0)}`;
     const cost = offer.gold_total ?? 0;
-    row.querySelector("b")!.textContent = `${marketNumber(cost)} 金`;
+    row.querySelector("b")!.textContent = `${formatPanelNumber(cost)} 金`;
     const button = row.querySelector("button")!;
     button.dataset.action = own ? "cancel-offer" : "buy-offer";
     button.dataset.offerId = String(offer.offer_id ?? 0);
     const shortage = Math.max(0, cost - (this.market?.gold ?? 0));
     const full = (this.market?.deliveries?.length ?? 0) >= (this.market?.caravan_capacity ?? 0);
-    button.textContent = own ? "撤下" : shortage ? `差 ${marketNumber(shortage)} 金` : full ? "商队已满" : "买入";
+    button.textContent = own ? "撤下" : shortage ? `差 ${formatPanelNumber(shortage)} 金` : full ? "商队已满" : "买入";
     button.disabled = this.marketBusy || !offer.offer_id || (!own && (!!shortage || full || !(this.market?.market_level ?? 0)));
     return row;
   }
@@ -1498,8 +1687,8 @@ export class MainCityBuildingPanel {
     status.textContent = (s.level ? `仓库 ${s.level} 级` : "仓库未建造") + ` · 保护比例 ${s.protection_percent ?? 0}%`;
     limits.hidden = false;
     const [limit, bonus] = limits.querySelectorAll("dd");
-    limit.textContent = s.capacity_per_resource ? marketNumber(s.capacity_per_resource) : "—";
-    bonus.textContent = `+${marketNumber(s.capacity_bonus ?? 0)}`;
+    limit.textContent = s.capacity_per_resource ? formatPanelNumber(s.capacity_per_resource) : "—";
+    bonus.textContent = `+${formatPanelNumber(s.capacity_bonus ?? 0)}`;
     const stock = s.wallet ?? this.wallet();
     const resources = RESOURCE_NAMES.map(([key, name]) => {
       const card = document.createElement("article");
@@ -1509,14 +1698,14 @@ export class MainCityBuildingPanel {
       const amount = stock?.[key] ?? 0;
       const protectedAmount = Math.min(amount, s.protected_amount?.[key] ?? 0);
       card.querySelector("strong")!.textContent = name;
-      card.querySelector("small")!.textContent = `库存 ${marketNumber(amount)}`;
+      card.querySelector("small")!.textContent = `库存 ${formatPanelNumber(amount)}`;
       const bar = card.querySelector("progress")!;
       bar.max = Math.max(1, amount);
       bar.value = protectedAmount;
       bar.setAttribute("aria-label", `${name}受保护数量`);
       const [protectedLabel, remainingLabel] = card.querySelectorAll("span");
-      protectedLabel.textContent = `受保护 ${marketNumber(protectedAmount)}`;
-      remainingLabel.textContent = `未保护 ${marketNumber(amount - protectedAmount)}`;
+      protectedLabel.textContent = `受保护 ${formatPanelNumber(protectedAmount)}`;
+      remainingLabel.textContent = `未保护 ${formatPanelNumber(amount - protectedAmount)}`;
       return card;
     });
     list.replaceChildren(...resources);
@@ -1715,6 +1904,36 @@ export class MainCityBuildingPanel {
 
   private onClick(ev: Event): void {
     const btn = (ev.target as HTMLElement).closest("button");
+    const wallTab = btn?.dataset.wallTab;
+    if (wallTab === "defenses" || wallTab === "recovery" || wallTab === "expand") {
+      this.wallPane = wallTab;
+      this.syncWallPane();
+      resetCenterPanelViewportScroll(this.panel);
+      return;
+    }
+    if (btn?.dataset.action === "refresh-wall") {
+      if (!btn.disabled) this.onRefreshWall?.();
+      return;
+    }
+    const wallMaximum = btn?.dataset.wallMax;
+    if (btn && (wallMaximum === "defenses" || wallMaximum === "recovery")) {
+      if (!btn.disabled) {
+        this.wallCountInput(wallMaximum).value = btn.value;
+        this.renderWallDraft();
+      }
+      return;
+    }
+    if (btn?.closest(".wall-options")) {
+      if (btn.dataset.defenseType) {
+        this.defenseType = Number(btn.dataset.defenseType);
+        this.wallCountInput("defenses").value = "1";
+      } else {
+        this.woundedUnit = Number(btn.dataset.unitId);
+        this.wallCountInput("recovery").value = "1";
+      }
+      this.renderWallDraft();
+      return;
+    }
     if (btn?.dataset.marketTab) {
       this.marketPane = btn.dataset.marketTab as MarketPane;
       this.syncMarketPane(true);
@@ -1885,17 +2104,19 @@ export class MainCityBuildingPanel {
       if (btn?.disabled || this.marketBusy) return;
       const creating = marketAction === "create-offer";
       const resource = Number(this.marketInput(creating ? "offer-resource" : "market-resource").value);
-      const amount = readMarketInteger(this.marketInput<HTMLInputElement>(creating ? "offer-amount" : "market-amount"));
+      const amount = readPositiveInteger(this.marketInput<HTMLInputElement>(creating ? "offer-amount" : "market-amount"));
       const price = creating ? Math.round(this.marketInput<HTMLInputElement>("offer-price").valueAsNumber * 1000) : 0;
       const hours = Number(this.marketInput("offer-hours").value);
       this.onMarketAction?.(marketAction, resource, amount, price, hours, Number(btn?.dataset.offerId ?? 0));
       return;
     }
-    const wallAction = btn?.getAttribute("data-action");
-    if (wallAction === "build-defense" || wallAction === "heal-wounded") {
-      const defenseType = Number(btn?.dataset.defenseType ?? 0);
-      const unitId = Number(btn?.dataset.unitId ?? 0);
-      this.onWallAction?.(wallAction, defenseType, unitId);
+    const wallAction = btn?.dataset.action;
+    if (btn && (wallAction === "build-defense" || wallAction === "heal-wounded")) {
+      if (!btn.disabled && !this.wallBusy) {
+        const build = wallAction === "build-defense";
+        const count = readPositiveInteger(this.wallCountInput(build ? "defenses" : "recovery"));
+        if (count > 0) this.onWallAction?.(wallAction, build ? this.defenseType : this.woundedUnit, count);
+      }
       return;
     }
     const officeAction = btn?.getAttribute("data-action");
@@ -1938,11 +2159,11 @@ export class MainCityBuildingPanel {
   }
 }
 
-function marketNumber(value: number): string {
+function formatPanelNumber(value: number): string {
   return value.toLocaleString("zh-CN", { maximumFractionDigits: 3 });
 }
 
-function readMarketInteger(input: HTMLInputElement): number {
+function readPositiveInteger(input: HTMLInputElement): number {
   const n = input.valueAsNumber;
   return input.validity.valid && Number.isSafeInteger(n) && n > 0 ? n : 0;
 }
