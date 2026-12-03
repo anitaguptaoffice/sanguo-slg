@@ -114,7 +114,7 @@ import { parseCurrentRecruitQueue, renderCurrentRecruitQueue } from "@/net/curre
 import { CityStatePoll } from "@/net/cityStatePoll";
 import { formatPanelGatewayErrorFromUnknown } from "@/net/contentFormValidation";
 import { syncMarchFormInlineFeedback } from "@/net/marchFormSummary";
-import { readTroopRecruitForm, setTroopRecruitFormError, syncTroopRecruitFormPreview } from "@/ui/troopRecruitForm";
+import { mountRecruitUnitCards, recruitOrderQuote, setTroopRecruitFormError, syncRecruitOrderPanel, syncTroopRecruitFormPreview } from "@/ui/troopRecruitForm";
 import { readMarchUnitCfgId, setMarchFormErrorDisplay, validateMarchForm } from "@/net/marchFormValidation";
 import {
   applyMarchIntelRemarchPrefillWithFeedback,
@@ -567,23 +567,21 @@ export class MainCityScene implements Scene {
     this.militaryPanel.dataset.centerPanel = "military";
     this.militaryPanel.innerHTML = `
       <div class="product-panel-header">
-        <h3>军事</h3>
+        <h3 data-role="military-title">军营</h3>
         <div class="product-panel-header-actions">
           <button type="button" class="product-panel-close" data-action="close-military-panel" aria-label="关闭军事面板">×</button>
         </div>
       </div>
-      <button type="button" class="march-queue-banner hidden" data-role="march-queue-banner"></button>
-      <div class="march-form-readonly-strip hidden" data-role="march-form-readonly-strip" aria-live="polite">
-        <p class="march-form-readonly-strip-line" data-role="march-form-readonly-strip-line"></p>
-        <button type="button" class="march-form-view-intel-info hidden" data-action="${MARCH_FORM_VIEW_INTEL_INFO_ACTION}">查看军情信息卡</button>
+      <div class="military-view-switch" role="group" aria-label="军事功能">
+        <button type="button" data-action="show-recruit-view" aria-pressed="true" aria-controls="military-recruit-view">募兵</button>
+        <button type="button" data-action="show-march-view" aria-pressed="false" aria-controls="military-march-view">出征</button>
       </div>
-      <button type="button" class="march-form-troop-reserve-line hidden" data-role="march-form-troop-reserve-line" data-action="${MARCH_FORM_RESERVE_JUMP_INTEL_ACTION}" aria-live="polite"></button>
-      <p class="military-troops" data-role="troops"></p>
-      <div class="unit-art-strip" data-role="unit-art-strip" style="display:flex;flex-wrap:wrap;gap:3px;margin:4px 0"></div>
       <div class="panel-scroll-body" data-role="military-scroll">
-        <div class="military-recruit-section" data-role="military-recruit-section">
-        <label>募兵兵种
-          <select data-field="unit">
+        <section class="military-recruit-section" id="military-recruit-view" data-role="military-recruit-section">
+        <section class="recruit-roster" aria-labelledby="recruit-roster-title">
+          <h4 id="recruit-roster-title">兵种</h4>
+          <div class="recruit-unit-cards" data-role="recruit-unit-cards" role="group" aria-labelledby="recruit-roster-title"></div>
+          <select data-field="unit" hidden>
             <option value="1">步兵</option>
             <option value="2">骑兵</option>
             <option value="3">弓兵</option>
@@ -597,19 +595,46 @@ export class MainCityScene implements Scene {
             <option value="11">轻骑</option>
             <option value="12">铁骑</option>
           </select>
-        </label>
-        <label>数量 <input type="number" data-field="recruit-count" min="1" value="20" /></label>
-        <p class="troop-recruit-preview" data-role="troop-recruit-preview"></p>
-        <p class="march-form-error hidden" data-role="troop-recruit-form-error" role="alert"></p>
-        <button type="button" class="art-btn-primary art-btn-primary-full" data-action="recruit">募兵</button>
-        <button type="button" data-action="retry-prepared-recruit" hidden>重试上次募兵</button>
-        <p data-role="prepared-recruit-status" role="status"></p>
-        <p class="military-recruit-view-queue hidden" data-role="recruit-view-queue-wrap">
-          <button type="button" data-action="view-recruit-queue">查看队列</button>
-        </p>
-        <ul class="queue-list military-recruit-queue hidden" data-role="military-recruit-queue-list"></ul>
-        </div>
-        <hr />
+        </section>
+        <section class="recruit-order" aria-labelledby="recruit-order-title">
+          <h4 id="recruit-order-title"><span data-role="recruit-order-unit"></span>训练计划</h4>
+          <div class="recruit-quantity">
+            <label for="recruit-count">招募人数</label>
+            <div class="recruit-quantity-control">
+              <input type="number" id="recruit-count" data-field="recruit-count" min="1" max="2147483647" inputmode="numeric" value="20" aria-describedby="recruit-order-maximum">
+              <button type="button" data-action="recruit-max">最大</button>
+            </div>
+            <span id="recruit-order-maximum" data-role="recruit-order-maximum"></span>
+          </div>
+          <dl class="recruit-resource-cost" aria-label="所需资源">
+            <div data-recruit-resource="food"><dt>粮食</dt><dd><strong>—</strong><small></small></dd></div>
+            <div data-recruit-resource="wood"><dt>木材</dt><dd><strong>—</strong><small></small></dd></div>
+            <div data-recruit-resource="stone"><dt>石料</dt><dd><strong>—</strong><small></small></dd></div>
+            <div data-recruit-resource="iron"><dt>铁矿</dt><dd><strong>—</strong><small></small></dd></div>
+          </dl>
+          <div class="recruit-duration"><span>训练耗时</span><strong data-role="recruit-order-duration">—</strong></div>
+          <p class="recruit-order-limit" data-role="recruit-order-limit" hidden></p>
+          <p class="march-form-error hidden" data-role="troop-recruit-form-error" role="alert"></p>
+          <button type="button" class="art-btn-primary art-btn-primary-full" data-action="recruit">募兵</button>
+          <p class="recruit-submit-status" data-role="prepared-recruit-status" role="status"></p>
+          <button type="button" class="recruit-retry" data-action="retry-prepared-recruit" hidden>重试上次募兵</button>
+        </section>
+        <section class="recruit-activity" aria-labelledby="recruit-activity-title">
+          <h4 id="recruit-activity-title">训练队列</h4>
+          <ul class="queue-list military-recruit-queue" data-role="military-recruit-queue-list"></ul>
+          <div class="military-recruit-view-queue hidden" data-role="recruit-view-queue-wrap">
+            <button type="button" data-action="view-recruit-queue">在城务中查看</button>
+          </div>
+        </section>
+        </section>
+        <section class="military-march-section" id="military-march-view" hidden>
+      <button type="button" class="march-queue-banner hidden" data-role="march-queue-banner"></button>
+      <div class="march-form-readonly-strip hidden" data-role="march-form-readonly-strip" aria-live="polite">
+        <p class="march-form-readonly-strip-line" data-role="march-form-readonly-strip-line"></p>
+        <button type="button" class="march-form-view-intel-info hidden" data-action="${MARCH_FORM_VIEW_INTEL_INFO_ACTION}">查看军情信息卡</button>
+      </div>
+      <button type="button" class="march-form-troop-reserve-line hidden" data-role="march-form-troop-reserve-line" data-action="${MARCH_FORM_RESERVE_JUMP_INTEL_ACTION}" aria-live="polite"></button>
+      <p class="military-troops" data-role="troops"></p>
         <p class="march-target-hint" data-role="march-target-hint">在地图上选择目标，或输入出征坐标。</p>
         <div class="march-target-fields" data-role="march-target-fields">
           <label>目标 X <input type="number" data-field="to-x" value="${DEFAULT_MARCH_TARGET.x}" /></label>
@@ -647,6 +672,7 @@ export class MainCityScene implements Scene {
         <p class="march-form-error hidden" data-role="march-form-error" role="alert"></p>
         <button type="button" class="art-btn-primary art-btn-primary-full" data-action="march">出征</button>
         <p class="military-march" data-role="march"></p>
+        </section>
       </div>
     `;
     const parent = ctx.layoutFrame;
@@ -670,7 +696,7 @@ export class MainCityScene implements Scene {
     this.domesticSlotStrip.attach();
     parent.appendChild(this.toolbar);
     parent.appendChild(this.militaryPanel);
-    this.mountUnitArtStrip();
+    mountRecruitUnitCards(this.militaryPanel);
     this.worldMap = new WorldMapScene(parent, {
       gateway: () => this.gateway,
       getSession: () => this.session,
@@ -1132,7 +1158,7 @@ export class MainCityScene implements Scene {
       }
       if (!target.closest('[data-action="open-barracks-recruit"]')) return;
       this.buildingPanel.close();
-      this.openMilitaryPanel();
+      this.openMilitaryPanel("recruit");
       this.syncMilitaryPanel();
     });
     this.cityOfficePanel = new MainCityCityOfficePanel({
@@ -1337,7 +1363,7 @@ export class MainCityScene implements Scene {
       case "train_troops":
         this.queuePanels.open();
         this.queuePanels.flashDailyQueueAnchorHighlight(queueAnchorTarget);
-        this.openMilitaryPanel();
+        this.openMilitaryPanel("recruit");
         this.syncMilitaryPanel();
         this.status = "已打开募兵界面，训练进度可在「队列」查看。";
         break;
@@ -1461,7 +1487,8 @@ export class MainCityScene implements Scene {
     if (action === "toggle-military") {
       toggleCenterPanel(this.militaryPanel);
       if (!this.militaryPanel.classList.contains("hidden")) {
-        resetCenterPanelViewportScroll(this.militaryPanel);
+        this.selectMilitaryView("recruit");
+        if (this.gateway.preparedRecruit === true) void this.cityStatePoll.pollOnce();
         void this.refreshMarchFormHeroes();
       }
       this.syncMilitaryPanel();
@@ -1518,6 +1545,20 @@ export class MainCityScene implements Scene {
     const btn = target.closest("button");
     if (!btn) return;
     const action = btn.getAttribute("data-action");
+    if (action === "choose-recruit-unit" || action === "recruit-max") {
+      const field = this.field(action === "choose-recruit-unit" ? "unit" : "recruit-count");
+      const value = action === "choose-recruit-unit" ? btn.dataset.unit : btn.dataset.count;
+      if (field && value) {
+        field.value = value;
+        field.dispatchEvent(new Event("change", { bubbles: true }));
+      }
+      return;
+    }
+    if (action === "show-recruit-view" || action === "show-march-view") {
+      this.selectMilitaryView(action === "show-recruit-view" ? "recruit" : "march");
+      this.syncMilitaryPanel();
+      return;
+    }
     if (action === "close-military-panel") {
       toggleCenterPanel(this.militaryPanel);
       return;
@@ -1862,12 +1903,15 @@ export class MainCityScene implements Scene {
       marchFormAllowsSubmit(marchValidated, troopReserve),
     );
     const preparedRecruit = this.gateway.preparedRecruit === true;
-    const canRecruit = preparedRecruit
-      ? this.preparedRecruitIntent() !== null
-      : syncTroopRecruitFormPreview(this.militaryPanel, this.session?.wallet)?.canAfford ?? false;
+    const canRecruit = syncRecruitOrderPanel(this.militaryPanel, {
+      wallet: this.session?.wallet,
+      prepared: preparedRecruit,
+      rules: this.session?.currentRecruitQueue?.rules,
+      troops: this.session?.garrisonStatus === "ready" ? this.session.cityTroops : undefined,
+      unitArt: id => this.assets?.getImageForAsset(`unit.icon.${id}.v1`)?.img.src,
+      submitting: this.recruitTroopSubmitState === "submitting",
+    });
     if (preparedRecruit) {
-      const preview = this.militaryPanel.querySelector('[data-role="troop-recruit-preview"]');
-      if (preview) preview.textContent = "募兵后可在队列查看进度。";
       const retry = this.militaryPanel.querySelector<HTMLButtonElement>('[data-action="retry-prepared-recruit"]');
       if (retry) {
         retry.hidden = false;
@@ -1888,7 +1932,6 @@ export class MainCityScene implements Scene {
     if (preparedRecruit) {
       const list = this.militaryPanel.querySelector('[data-role="military-recruit-queue-list"]');
       if (list) renderCurrentRecruitQueue(list, this.session?.currentRecruitQueue ?? null);
-      this.militaryPanel.querySelector('[data-role="recruit-view-queue-wrap"]')?.classList.remove("hidden");
     } else {
       syncMilitaryRecruitQueueList(this.militaryPanel, recruitSnapshot, Date.now(), highlightId);
       syncMilitaryRecruitViewQueueLink(this.militaryPanel, recruitSnapshot, highlightId);
@@ -1947,7 +1990,7 @@ export class MainCityScene implements Scene {
     if (!target) return;
     writeRecruitHighlightQueueSession(target.queue_id);
     this.recruitQueueHighlightId = target.queue_id;
-    this.openMilitaryPanel();
+    this.openMilitaryPanel("recruit");
     resetCenterPanelViewportScroll(this.militaryPanel);
     applyRecruitQueueJumpToMilitaryPanel(this.militaryPanel, target);
     this.queuePanels.highlightRecruitQueue(target.queue_id);
@@ -2591,23 +2634,6 @@ export class MainCityScene implements Scene {
     } catch (error) {
       this.status = formatPanelGatewayErrorFromUnknown("build", error);
       this.renderHud();
-    }
-  }
-
-  private mountUnitArtStrip(): void {
-    const strip = this.militaryPanel.querySelector<HTMLElement>('[data-role="unit-art-strip"]');
-    if (!strip) return;
-    strip.textContent = "";
-    for (let id = 1; id <= 18; id++) {
-      const pack = this.assets.getImageForAsset(`unit.icon.${id}.v1`);
-      if (!pack) continue;
-      const img = document.createElement("img");
-      img.src = pack.img.src;
-      img.width = 24;
-      img.height = 24;
-      img.alt = "";
-      img.title = `兵种 ${id}`;
-      strip.appendChild(img);
     }
   }
 
@@ -3988,9 +4014,10 @@ export class MainCityScene implements Scene {
 
   private preparedRecruitIntent() {
     const city = this.session?.cityId ?? 0;
-    const { unitCfgId, count } = readTroopRecruitForm(this.militaryPanel);
-    if (!Number.isSafeInteger(city) || city <= 0 || ![1,2,3,4,5,6,7,8,9,10,11,12].includes(unitCfgId) ||
-        !Number.isInteger(count) || count <= 0 || count > 2147483647) return null;
+    const { unitCfgId, count, canSubmit } = recruitOrderQuote(
+      this.militaryPanel, this.session?.wallet, this.session?.currentRecruitQueue?.rules, true,
+    );
+    if (!Number.isSafeInteger(city) || city <= 0 || !canSubmit) return null;
     return { city_id: String(city), unit_cfg_id: unitCfgId, count };
   }
 
@@ -4130,9 +4157,23 @@ export class MainCityScene implements Scene {
     }
   }
 
+  private selectMilitaryView(view: "recruit" | "march"): void {
+    this.militaryPanel.dataset.militaryView = view;
+    const title = this.militaryPanel.querySelector('[data-role="military-title"]');
+    if (title) title.textContent = view === "recruit" ? "军营" : "整军出征";
+    for (const key of ["recruit", "march"] as const) {
+      const button = this.militaryPanel.querySelector(`[data-action="show-${key}-view"]`);
+      const section = this.militaryPanel.querySelector<HTMLElement>(`#military-${key}-view`);
+      button?.setAttribute("aria-pressed", String(key === view));
+      if (section) section.hidden = key !== view;
+    }
+    resetCenterPanelViewportScroll(this.militaryPanel);
+  }
+
   /** Every explicit entry refreshes the roster; never poll from render/sync. */
-  private openMilitaryPanel(): void {
+  private openMilitaryPanel(view: "recruit" | "march" = "march"): void {
     openCenterPanel(this.militaryPanel);
+    this.selectMilitaryView(view);
     if (this.gateway.preparedRecruit === true) void this.cityStatePoll.pollOnce();
     void this.refreshMarchFormHeroes();
   }

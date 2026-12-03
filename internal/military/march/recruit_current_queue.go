@@ -2,6 +2,7 @@ package march
 
 import (
 	"context"
+	"math"
 	"time"
 
 	"github.com/anitaguptaoffice/sanguo-slg/internal/platform/recruittx"
@@ -10,15 +11,22 @@ import (
 const currentRecruitQueueLimit = 64
 
 type CurrentRecruitJob struct {
-	QueueID          int64
-	UnitCfgID, Count int32
-	Status           int16
-	FinishAt         time.Time
+	QueueID           int64
+	UnitCfgID, Count  int32
+	Status            int16
+	StartAt, FinishAt time.Time
+}
+
+type CurrentRecruitRule struct {
+	RecruitRule
+	MaxCount int32
 }
 
 type CurrentRecruitQueue struct {
-	Jobs    []CurrentRecruitJob
-	HasMore bool
+	Jobs      []CurrentRecruitJob
+	HasMore   bool
+	ServerNow time.Time
+	Rules     []CurrentRecruitRule
 }
 
 // ReadCurrentRecruitQueue projects the current pending prefix after validating
@@ -42,7 +50,8 @@ func (p *RecruitParticipant) ReadCurrentRecruitQueue(ctx context.Context, a *rec
 	if err != nil {
 		return out, err
 	}
-	if _, err = validateRecruitPending(scope, snapshot.stock, rows, p.catalog); err != nil {
+	summary, err := validateRecruitPending(scope, snapshot.stock, rows, p.catalog)
+	if err != nil {
 		return out, ErrRecruitUnavailable
 	}
 	if len(rows) > 0 {
@@ -54,10 +63,22 @@ func (p *RecruitParticipant) ReadCurrentRecruitQueue(ctx context.Context, a *rec
 	if s.retired.Load() {
 		return out, ErrRecruitUnavailable
 	}
+	if err = recruitHistoryRead(ctx, a, s, `SELECT pg_catalog.clock_timestamp()`, nil, &out.ServerNow); err != nil {
+		return CurrentRecruitQueue{}, err
+	}
+	for i, reserved := range summary.reserved {
+		evidence, ruleErr := p.catalog.Current(int32(i + 1))
+		if ruleErr != nil {
+			return CurrentRecruitQueue{}, ruleErr
+		}
+		rule := evidence.Rule()
+		maxCount := min(math.MaxInt32-reserved, (math.MaxInt64/int64(time.Second))/rule.SecondsPerUnit)
+		out.Rules = append(out.Rules, CurrentRecruitRule{RecruitRule: rule, MaxCount: int32(maxCount)})
+	}
 	out.HasMore = len(rows) > currentRecruitQueueLimit
 	for _, row := range rows[:min(len(rows), currentRecruitQueueLimit)] {
 		out.Jobs = append(out.Jobs, CurrentRecruitJob{QueueID: row.id, UnitCfgID: row.payload.Unit,
-			Count: row.payload.Count, Status: row.status, FinishAt: row.finish})
+			Count: row.payload.Count, Status: row.status, StartAt: row.start, FinishAt: row.finish})
 	}
 	return out, nil
 }

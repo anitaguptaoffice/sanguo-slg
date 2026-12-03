@@ -52,8 +52,10 @@ assert.deepEqual(fields(next)[3], ['garrison', 4, 'CityGarrisonSnapshot', false]
 // Compare referenced DTO fields too, not merely their message type names.
 const shape = type => type.fieldsArray.map(f => [f.name, f.id, f.type, f.repeated,
   f.resolvedType instanceof protobuf.Type ? shape(f.resolvedType) : null]);
-assert.deepEqual(shape(next).slice(0, 3), shape(old));
-assert.deepEqual(shape(current).slice(0, 3), shape(old));
+const adoptedLegacyShape = shape(old);
+adoptedLegacyShape[1][4].push(['upgrade_started_at_ms', 5, 'int64', false, null]);
+assert.deepEqual(shape(next).slice(0, 3), adoptedLegacyShape);
+assert.deepEqual(shape(current).slice(0, 3), adoptedLegacyShape);
 const mirrored = !!current.fields.garrison;
 const queueMirrored = !!current.fields.recruit_queue;
 assert.deepEqual(shape(current), shape(next).slice(0, queueMirrored ? 5 : mirrored ? 4 : 3),
@@ -124,8 +126,12 @@ assert.equal(owns(next.decode(Uint8Array.of(0x2a, 0)), 'recruit_queue'), true);
 const jobs = Array.from({ length: 64 }, (_, i) => ({
   queue_id: String(9007199254740928n + BigInt(i)), unit_cfg_id: 4, count: 2147483647,
   status: i === 0 ? 1 : 0, finish_at_ms: i === 0 ? '1793037000123' : '1793036999123',
+  start_at_ms: '1793036000123',
 }));
-const queue = { jobs, has_more: true };
+const queue = {
+  jobs, has_more: true, server_now_ms: '1793036500123',
+  rules: [{ unit_cfg_id: 4, cost_per_unit: { food: '20' }, seconds_per_unit: '90', max_count: 400 }],
+};
 const both = { ...baseline, garrison: { troops: [{ unit_cfg_id: 1, count: 4 }] } };
 const withQueue = encode(next, { ...both, recruit_queue: queue });
 assert.deepEqual(normalize(old, old.decode(withQueue)), expected);
@@ -133,6 +139,10 @@ const decodedQueue = next.decode(withQueue);
 assert.equal(decodedQueue.recruit_queue.jobs[1].status, 0, 'waiting is a legal scalar default');
 assert.equal(normalize(next, decodedQueue).recruit_queue.jobs[63].queue_id, '9007199254740991');
 assert.equal(decodedQueue.recruit_queue.has_more, true);
+const queueView = normalize(next, decodedQueue).recruit_queue;
+assert.equal(queueView.jobs[0].start_at_ms, '1793036000123');
+assert.equal(queueView.server_now_ms, queue.server_now_ms);
+assert.deepEqual(queueView.rules, queue.rules);
 assert.deepEqual(encode(next, decodedQueue), withQueue);
 const activeQueue = current.decode(withQueue);
 assert.equal(owns(activeQueue, 'recruit_queue'), queueMirrored);
