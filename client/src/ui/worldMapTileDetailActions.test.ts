@@ -22,9 +22,10 @@ describe("worldMapTileDetailActions", () => {
     expect(primary.marchPurpose).toBe(4);
   });
 
-  it("includes gather as secondary when advertised", () => {
-    const { secondary } = buildWorldMapTileActionSpecs(["查看详情", "派遣驻军", "采集寻宝", "放弃野地"]);
-    expect(secondary.some((s) => s.kind === "open-world-gather")).toBe(true);
+  it("uses management and gathering for an owned wild field", () => {
+    const { primary, secondary } = buildWorldMapTileActionSpecs(["查看详情", "派遣驻军", "采集寻宝", "放弃野地"], { ownCity: true });
+    expect(primary.kind).toBe("open-world-gather");
+    expect(secondary.map((action) => action.kind)).toEqual(["open-world-panel"]);
     expect(worldMapActionDataAction("open-world-gather")).toBe("world-map-open-world");
   });
 });

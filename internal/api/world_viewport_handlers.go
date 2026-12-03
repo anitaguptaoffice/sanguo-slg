@@ -7,6 +7,7 @@ import (
 
 	militaryv1 "github.com/anitaguptaoffice/sanguo-slg/internal/api/pb/sanguo/military/v1"
 	worldv1 "github.com/anitaguptaoffice/sanguo-slg/internal/api/pb/sanguo/world/v1"
+	"github.com/anitaguptaoffice/sanguo-slg/internal/military/combat"
 	commonv1 "github.com/anitaguptaoffice/sanguo-slg/internal/platform/gateway/pb/sanguo/common/v1"
 	"github.com/anitaguptaoffice/sanguo-slg/internal/world"
 )
@@ -62,6 +63,10 @@ func (s *Server) handleGetWorldViewport(ctx context.Context, pkt *commonv1.Clien
 			wire.ReturnStartAtMs = line.ReturnStartAt.UnixMilli()
 			wire.ReturnFinishAtMs = line.ReturnFinishAt.UnixMilli()
 		}
+		if line.OwnerID == pc.PlayerID {
+			wire.OriginCityId = line.OriginCityID
+			wire.Purpose = int32(line.Purpose)
+		}
 		out.Marches = append(out.Marches, wire)
 	}
 	data, err := marshal(out)
@@ -93,6 +98,15 @@ func (s *Server) handleGetWorldTileDetail(ctx context.Context, pkt *commonv1.Cli
 		GarrisonTier:         worldGarrisonTier(s.world.Wild, tile.Cell),
 		ResourceBonusPercent: worldPrimaryBonus(s.world.Wild, tile.Cell),
 		DistanceFromCapital:  s.distanceFromCapital(ctx, pc, tile.X, tile.Y),
+	}
+	scout, err := combat.LatestScoutReport(ctx, s.PlayersPool(), pc.ServerID, pc.PlayerID, tile.X, tile.Y)
+	if err != nil {
+		return nil, err
+	}
+	if scout != nil {
+		out.RecentScout = &worldv1.WorldTileScoutReport{
+			Tier: int32(scout.Tier), Detail: string(scout.Detail), CreatedAtMs: scout.CreatedAt.UnixMilli(),
+		}
 	}
 	data, err := marshal(out)
 	if err != nil {
@@ -135,15 +149,15 @@ func worldTileActions(viewerID int64, tile world.TileView) []string {
 		if tile.OwnerPlayerID == viewerID {
 			return []string{"进入主城"}
 		}
-		return []string{"查看详情"}
+		return []string{"查看详情", "侦察"}
 	}
 	if tile.OwnerPlayerID == viewerID && tile.OwnerCityID != 0 {
-		return []string{"查看详情", "派遣驻军", "采集寻宝", "放弃野地"}
+		return []string{"查看详情", "采集寻宝", "放弃野地"}
 	}
 	if tile.NpcKind == 1 {
-		return []string{"查看详情", "讨伐掠夺"}
+		return []string{"查看详情", "讨伐掠夺", "侦察"}
 	}
-	return []string{"查看详情", "占领", "掠夺"}
+	return []string{"查看详情", "占领", "掠夺", "侦察"}
 }
 
 func worldGarrisonTier(cfg *world.WildConfig, cell world.Cell) int32 {

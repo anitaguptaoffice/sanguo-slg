@@ -223,7 +223,7 @@ func (p *PGStore) MarchLines(ctx context.Context, sid int32, minX, minY, maxX, m
 			FROM active
 		)
 		SELECT march_id, from_x, from_y, to_x, to_y, status, depart_at, arrive_at,
-		       return_start_at, return_finish_at, return_progress, owner_player_id
+		       return_start_at, return_finish_at, return_progress, owner_player_id, COALESCE(origin_city_id, 0), purpose
 		FROM routes
 		WHERE lseg(point(from_x, from_y),
 		           point(from_x + (to_x - from_x) * COALESCE(return_progress, 1),
@@ -239,7 +239,7 @@ func (p *PGStore) MarchLines(ctx context.Context, sid int32, minX, minY, maxX, m
 		var line MarchLine
 		if err := rows.Scan(&line.MarchID, &line.FromX, &line.FromY, &line.ToX, &line.ToY,
 			&line.Status, &line.DepartAt, &line.ArriveAt, &line.ReturnStartAt, &line.ReturnFinishAt,
-			&line.ReturnStartProgress, &line.OwnerID); err != nil {
+			&line.ReturnStartProgress, &line.OwnerID, &line.OriginCityID, &line.Purpose); err != nil {
 			return nil, err
 		}
 		out = append(out, line)
