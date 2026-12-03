@@ -372,6 +372,7 @@ export class MainCityScene implements Scene {
   private buildingPanel!: MainCityBuildingPanel;
   private citySceneMode: CitySceneMode = "inner";
   private cityOfficePanel!: MainCityCityOfficePanel;
+  private civicRevision = 0;
   private cityOfficeContext?: { current: () => boolean; version: number; busy: boolean; uncertain: boolean };
   private activeDomesticSlotKey: string | null = null;
   private hoveredCitySlotKey: string | null = null;
@@ -1123,7 +1124,8 @@ export class MainCityScene implements Scene {
     this.cityOfficePanel = new MainCityCityOfficePanel({
       onAppoint: (heroId) => void this.appointCityChief(heroId),
       onClear: () => void this.clearCityChief(),
-      onCivicDecree: (decree, value, name) => void this.applyCityDecree(decree, value, name),
+      onCivicDecree: (decree, value, name) => this.applyCityDecree(decree, value, name),
+      onCivicRefresh: () => void this.refreshCityCivic(),
     });
     this.cityOfficePanel.mountInto(this.buildingPanel.getRoot());
     mountToolbarIcons(this.toolbar, this.assets);
@@ -2365,16 +2367,29 @@ export class MainCityScene implements Scene {
 
   private async refreshCityCivic(): Promise<void> {
     const session = this.session;
-    if (!session?.cityId || !this.cityOfficePanel) return;
+    const panel = this.cityOfficePanel;
+    if (!session?.cityId || !panel || panel.isCivicDecreePending()) return;
+    const actor = captureActor(this.gateway, () => this.session);
+    const revision = ++this.civicRevision;
+    const current = () => actor() && this.cityOfficePanel === panel && this.civicRevision === revision;
+    panel.setCivicLoading(true);
+    panel.setCivicFeedback("正在读取民政数据…");
     try {
       const res = (await this.gateway.getCityCivic(session.cityId)) as {
         civic?: CityCivicView;
       };
-      if (this.session !== session) return;
-      this.cityOfficePanel.setCivicView(res.civic ?? null);
-    } catch (error) {
-      if (this.session !== session) return;
-      this.cityOfficePanel.setFormError(formatPanelGatewayErrorFromUnknown("build", error));
+      if (!current()) return;
+      if (!res.civic) throw new Error("missing civic data");
+      panel.setCivicView(res.civic);
+      if (typeof res.civic.gold === "number" && session.wallet.gold !== res.civic.gold) {
+        session.wallet.gold = res.civic.gold;
+        this.renderHud();
+      }
+      panel.setCivicFeedback("");
+    } catch {
+      if (current()) panel.setCivicFeedback("民政数据读取失败，请刷新。", true);
+    } finally {
+      if (current()) panel.setCivicLoading(false);
     }
   }
 
@@ -3031,21 +3046,37 @@ export class MainCityScene implements Scene {
 
   private async applyCityDecree(decree: number, value: number, name: string): Promise<void> {
     const session = this.session;
-    if (!session?.cityId || !this.cityOfficePanel) return;
+    const panel = this.cityOfficePanel;
+    if (!session?.cityId || !panel) return;
+    const actor = captureActor(this.gateway, () => this.session);
+    const revision = ++this.civicRevision;
+    const current = () => actor() && this.cityOfficePanel === panel && this.civicRevision === revision;
     try {
       const res = (await this.gateway.applyCityDecree(session.cityId, decree, value, name)) as {
         civic?: CityCivicView;
         wallet?: ResourceWallet;
       };
-      if (this.session !== session) return;
-      if (res.wallet) session.wallet = mergeCityResourceWallet(session.wallet, res.wallet);
-      if (typeof res.civic?.gold === "number") this.session.wallet.gold = res.civic.gold;
-      if (decree === 5 && res.civic?.name) this.session.cityName = res.civic.name;
-      this.cityOfficePanel.setCivicView(res.civic ?? null);
-      this.status = "官府政令已执行";
+      if (!current() || !this.session) return;
+      if (!res.civic) throw new Error("missing civic result");
+      if (res.wallet) this.session.wallet = mergeCityResourceWallet(this.session.wallet, res.wallet);
+      if (typeof res.civic.gold === "number") this.session.wallet.gold = res.civic.gold;
+      if (decree === 5 && res.civic.name) this.session.cityName = res.civic.name;
+      panel.setCivicView(res.civic);
+      const feedback = [
+        "", `税率已调整为 ${res.civic.tax_rate ?? value}%`,
+        `开工率已调整为 ${res.civic.work_rate ?? value}%`, "已安抚百姓", "粮食和木材已入库",
+        `城池已更名为${res.civic.name ?? name}`,
+      ];
+      panel.setCivicFeedback(feedback[decree] ?? "政令已生效");
       this.renderHud();
+      this.cityStateFetch.clear();
+      void this.cityStatePoll.pollOnce();
     } catch (error) {
-      this.cityOfficePanel.setFormError(formatPanelGatewayErrorFromUnknown("build", error));
+      if (!current()) return;
+      const message = error instanceof Error ? error.message : "";
+      panel.setCivicFeedback(message === "insufficient gold" ? "黄金不足，无法安抚百姓。" :
+        message === "domestic: invalid civic decree" ? "请检查政令填写的数值或城名。" :
+          "暂未确认政令结果，请刷新核对。", true);
     }
   }
 

@@ -54,9 +54,8 @@ export function isHeroBlockedForCityChief(
 }
 
 export function formatCityChiefHeroOptionLabel(hero: HeroSummary): string {
-  const name = heroTemplateLabel(hero.template_cfg_id);
-  const id = hero.hero_id ?? 0;
-  return `#${id} ${name} · Lv${hero.level ?? 1} · 忠诚 ${hero.loyalty ?? 0}`;
+  const name = hero.template_name?.trim() || heroTemplateLabel(hero.template_cfg_id);
+  return `${name} · ${hero.level ?? 1} 级 · 忠诚 ${hero.loyalty ?? 0}`;
 }
 
 export function formatCityChiefCurrentLine(
@@ -66,22 +65,21 @@ export function formatCityChiefCurrentLine(
   const heroId = view?.hero_id ?? 0;
   if (heroId <= 0) return "现任城主：空缺";
   const hero = heroes.find((h) => h.hero_id === heroId);
-  const name = hero ? heroTemplateLabel(hero.template_cfg_id) : `将领 #${heroId}`;
+  const name = hero?.template_name?.trim() || (hero ? heroTemplateLabel(hero.template_cfg_id) : "已任命");
   const loyalty = view?.loyalty ?? hero?.loyalty;
   const loyaltyPart = loyalty != null ? ` · 忠诚 ${loyalty}` : "";
-  return `现任城主：${name}（#${heroId}）${loyaltyPart}`;
+  return `现任城主：${name}${loyaltyPart}`;
 }
 
-/** 忠诚产出加成面板占位（数值面板后续接）。 */
-export function formatCityChiefProductionBonusStub(
+export function formatCityChiefProductionBonus(
   view: CityChiefView | null | undefined,
 ): string {
   const bonus = view?.production_bonus;
   if (bonus == null || bonus <= 0) {
-    return "内政产出加成：待城主任命后展示（只读占位）";
+    return "";
   }
   const pct = Math.round(bonus * 1000) / 10;
-  return `内政产出加成：约 +${pct}%（只读摘要）`;
+  return `内政产出加成 +${pct}%`;
 }
 
 export function formatCityChiefGatewayError(err: unknown): string {
