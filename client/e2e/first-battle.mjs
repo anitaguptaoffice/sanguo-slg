@@ -1,6 +1,7 @@
 /** Run against the built client and its disposable PostgreSQL 17 game database.
  * APP_URL, DATABASE_URL, and optional PSQL_PATH, CHROMIUM_PATH, SCREENSHOT_DIR.
  * Set COURTYARD_ONLY=1 to verify hall and building progress, unlocks and outer-city navigation.
+ * Set CIVIC_ONLY=1 to verify the hall's civic controls after founding a city.
  * Set OUTER_ONLY=1 to verify the resource plots and their construction progress.
  * Only the new player's recruit clock is advanced. The march runs on the game clock.
  */
@@ -312,6 +313,98 @@ async function verifyCourtyardGrowth(player) {
   step("courtyard buildings grow in the same scene", { hall: 3, completed: ["barracks", "inn", "academy", "wall"], portrait: true });
 }
 
+async function verifyCityCivic(player) {
+  const hall = action("open-courtyard-hall");
+  const panel = page.locator(".building-panel");
+  const tab = name => panel.locator('[data-hall-view="' + name + '"]');
+  const stat = name => panel.locator('[data-civic-value="' + name + '"]');
+  const meter = name => panel.locator('[data-civic-meter="' + name + '"]');
+  const feedback = message => role("civic-feedback").filter({ hasText: message }).waitFor();
+  const cityCivic = () => sql(`SELECT c.tax_rate,c.work_rate FROM city_civic c JOIN player_city p USING(server_id,city_id)
+    WHERE p.server_id=1 AND p.player_id=:'player'`, { player });
+  const wallet = () => sql("SELECT food,wood FROM player_wallet WHERE server_id=1 AND player_id=:'player'", { player }).split("|").map(Number);
+  await hall.click();
+  assert.equal(await tab("upgrade").getAttribute("aria-pressed"), "true");
+  await role("build-level").waitFor();
+  await tab("civic").click();
+  await role("civic-snapshot").waitFor();
+  await role("civic-city-name").filter({ hasText: "首战城" }).waitFor();
+  assert(await role("build-level").isHidden());
+  assert(await role("rank").isHidden());
+  const [population, cap] = await meter("population").evaluate(el => [el.value, el.max]);
+  assert(population > 0 && cap >= population);
+  assert.match(await stat("pacify").innerText(), /消耗 100 金/);
+  assert.match(await stat("levy").innerText(), /粮食、木材各 \+[0-9,]+/);
+  const [oldTax] = cityCivic().split("|").map(Number);
+  const oldTaxIncome = Number((await stat("tax-income").innerText()).match(/\d+/)?.[0]);
+  const oldMoraleTarget = Number((await stat("target-morale").innerText()).match(/\d+/)?.[0]);
+  await page.screenshot({ path: path.join(out, "civic-desktop.png"), animations: "disabled" });
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.waitForFunction(() => document.querySelector("#city-stage").getBoundingClientRect().height > 700);
+  const bounds = await panel.boundingBox();
+  assert(bounds.x >= 0 && bounds.x + bounds.width <= 390, JSON.stringify(bounds));
+  await page.screenshot({ path: path.join(out, "civic-mobile.png"), animations: "disabled" });
+  await field("civic-tax").fill("31");
+  assert(await action("decree-tax").isDisabled());
+  await field("civic-tax").fill("28");
+  assert.equal(await panel.locator('[data-civic-slider="tax"]').inputValue(), "28");
+  assert.equal(await stat("current-tax").innerText(), `已生效 ${oldTax}%`);
+  await action("decree-tax").click();
+  await feedback("税率已调整为 28%");
+  assert(Number((await stat("tax-income").innerText()).match(/\d+/)?.[0]) > oldTaxIncome);
+  assert(Number((await stat("target-morale").innerText()).match(/\d+/)?.[0]) < oldMoraleTarget);
+  const workSlider = panel.locator('[data-civic-slider="work"]');
+  await workSlider.press("Home");
+  assert.equal(await field("civic-work").inputValue(), "20");
+  await action("decree-work").click();
+  await feedback("开工率已调整为 20%");
+  assert.equal(await meter("work").evaluate(el => el.value), 20);
+  assert.equal(cityCivic(), "28|20");
+  await page.screenshot({ path: path.join(out, "civic-policy-mobile.png"), animations: "disabled" });
+
+  const before = wallet();
+  const levyGain = Number((await stat("levy").innerText()).match(/\+([0-9,]+)/)?.[1]?.replaceAll(",", ""));
+  assert(levyGain > 0);
+  await action("decree-levy").click();
+  await feedback("粮食和木材已入库");
+  assert(wallet().every((amount, i) => amount >= before[i] + levyGain));
+  assert(await action("decree-pacify").isDisabled());
+  // Fund only this disposable test player to exercise a paid decree.
+  sql("UPDATE player_wallet SET gold=150 WHERE server_id=1 AND player_id=:'player'", { player });
+  await action("refresh-civic").click();
+  await stat("gold").filter({ hasText: "150" }).waitFor();
+  const moraleBeforePacify = await meter("morale").evaluate(el => el.value);
+  await action("decree-pacify").click();
+  await feedback("已安抚百姓");
+  const moraleAfterPacify = await meter("morale").evaluate(el => el.value);
+  assert(moraleAfterPacify > moraleBeforePacify);
+  const goldAfterPacify = Number(sql("SELECT gold FROM player_wallet WHERE server_id=1 AND player_id=:'player'", { player }));
+  assert(goldAfterPacify >= 50 && goldAfterPacify < 100);
+  const balance = String(goldAfterPacify);
+  assert.equal(await stat("gold").innerText(), "持有黄金 " + balance);
+  assert.equal(await page.locator('#hud [data-resource="gold"] .hud-resource-amount').innerText(), balance);
+  await field("civic-name").fill("临水城");
+  await action("decree-rename").click();
+  await feedback("城池已更名为临水城");
+  assert.equal(await role("civic-city-name").innerText(), "临水城");
+  await tab("chief").click();
+  await role("city-chief-current").waitFor();
+  assert(await role("civic-snapshot").isHidden());
+  await tab("realm").click();
+  await role("rank").waitFor();
+  await tab("upgrade").click();
+  await role("build-level").waitFor();
+  await chooseServer();
+  await action("login-existing").click();
+  await hall.click();
+  await tab("civic").click();
+  await role("civic-city-name").filter({ hasText: "临水城" }).waitFor();
+  assert.equal(await field("civic-tax").inputValue(), "28");
+  assert.equal(await field("civic-work").inputValue(), "20");
+  step("civic meters and decrees update immediately and survive login", { population, cap, tax: 28, work: 20, levyGain, goldAfterPacify, moraleAfterPacify });
+}
+
 async function verifyOuterCity(player) {
   const directory = page.getByRole("navigation", { name: "外城资源田" });
   const plot = slot => directory.locator('[data-slot-key="' + slot + '"]');
@@ -501,7 +594,9 @@ try {
   const player = sql("SELECT p.player_id FROM player p JOIN account a USING(account_id) WHERE p.server_id=1 AND a.login_name=:'login'", { login });
   assert(player);
   step("registered, logged in and founded first city", { player, x, y });
-  if (process.env.COURTYARD_ONLY === "1") {
+  if (process.env.CIVIC_ONLY === "1") {
+    await verifyCityCivic(player);
+  } else if (process.env.COURTYARD_ONLY === "1") {
     await verifyCourtyardUpgrade(player);
     await verifyCourtyardGrowth(player);
     await action("toggle-city-scene").click();

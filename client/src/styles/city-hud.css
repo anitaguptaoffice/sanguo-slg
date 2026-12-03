@@ -458,6 +458,116 @@
   #layout-frame.main-city-frame .city-nav .toolbar-more-drawer:not(.hidden) { max-height: min(58dvh,340px); }
 }
 
+#layout-frame .building-panel .hall-view-switch:not([hidden]) {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 4px;
+  margin: 0 0 8px;
+  padding: 4px;
+  border-radius: 6px;
+  background: #ddd6c1;
+}
+#layout-frame .building-panel .hall-view-switch button {
+  margin: 0;
+  min-height: 38px;
+  padding: 4px 5px;
+  border-color: transparent;
+  font-weight: 700;
+}
+#layout-frame .building-panel .hall-view-switch button[aria-pressed="true"] {
+  background: #234537 !important;
+  color: #fff2d4 !important;
+}
+.building-panel[data-building-slot="hall"][data-hall-section]:not([data-hall-section="upgrade"]) .building-detail-card,
+.building-panel[data-hall-section]:not([data-hall-section="realm"]) .rank-section,
+.building-panel[data-hall-section="upgrade"] .city-office-section,
+.building-panel[data-hall-section="realm"] .city-office-section,
+.building-panel .city-office-section [hidden] { display: none !important; }
+
+#layout-frame .building-panel[data-hall-section="civic"] {
+  width: min(590px, calc(100% - 16px));
+}
+.hall-civic, .hall-chief, .hall-civic-controls {
+  display: grid;
+  gap: 8px;
+  color: #243d32;
+}
+.hall-civic :is(h4,p), .hall-chief p { margin: 0; }
+.hall-civic :is(p,small):empty { display: none; }
+.hall-civic-heading, .hall-card-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 10px;
+}
+.hall-civic-heading h4 {
+  color: #294739;
+  font-size: 17px;
+  overflow-wrap: anywhere;
+}
+.hall-civic-stats, .hall-decree-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px;
+}
+.hall-card {
+  display: grid;
+  align-content: start;
+  min-width: 0;
+  gap: 6px;
+  padding: 9px 10px;
+  border: 1px solid #cec4aa;
+  border-radius: 7px;
+  background: #faf3e3;
+}
+.hall-civic-stats .hall-card { background: #f6f1e2; }
+.hall-card-line strong { color: #254c3c; font-variant-numeric: tabular-nums; }
+.hall-civic .hall-card small, .hall-civic .hall-card p { color: #5a5f4a; font-size: 12px; }
+.hall-civic .hall-civic-income { background: #e7ecde; }
+.hall-civic progress {
+  width: 100%;
+  height: 7px;
+  appearance: none;
+  overflow: hidden;
+  border: 0;
+  border-radius: 6px;
+  accent-color: #386553;
+  background: #dbd5bf;
+}
+.hall-civic progress::-webkit-progress-bar { background: #dbd5bf; }
+.hall-civic progress::-webkit-progress-value { background: #386553; }
+.hall-civic progress::-moz-progress-bar { background: #386553; }
+.hall-rate { display: grid; gap: 4px; }
+.hall-rate + .hall-rate { border-top: 1px solid #d6cbb2; padding-top: 7px; }
+.hall-rate-controls { display: grid; grid-template-columns: minmax(36px, 1fr) auto auto; gap: 7px; align-items: center; }
+.hall-rate-controls input[type="range"] { width: 100%; min-width: 0; margin: 0; padding: 0; accent-color: #355f4d; }
+.hall-rate-number { display: flex; align-items: center; gap: 3px; }
+#layout-frame [data-center-panel] .hall-rate-number input {
+  appearance: textfield;
+  width: 60px;
+  min-width: 60px;
+  padding-inline: 5px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.hall-rate-number input::-webkit-inner-spin-button,
+.hall-rate-number input::-webkit-outer-spin-button { appearance: none; margin: 0; }
+#layout-frame .hall-civic button, #layout-frame .hall-chief button { margin: 0; min-height: 37px; }
+.hall-rename { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; }
+.hall-rename .hall-rate-error { grid-column: 1 / -1; }
+.hall-rename label, .hall-chief label { display: grid; min-width: 0; gap: 4px; }
+.hall-rename input, .hall-chief select { min-width: 0; width: 100%; }
+.hall-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.hall-civic .hall-civic-feedback { color: #315b44; font-weight: 600; }
+.hall-civic .hall-civic-feedback[data-error="true"], .hall-civic .hall-card .hall-rate-error { color: #843f30; }
+@media (max-width: 740px) and (orientation: portrait) {
+  #layout-frame.main-city-frame.city-courtyard .building-panel[data-hall-section="civic"][data-center-panel="building"] {
+    max-height: min(calc(100dvh - 145px), 680px) !important;
+  }
+  .hall-civic .hall-card { padding: 7px 8px; }
+  .hall-card-line { flex-wrap: wrap; gap: 2px 6px; }
+}
+
 /* Outer-city plots stay in the scene when a player inspects a building or its queue. */
 #layout-frame.main-city-frame.city-outer .city-shortcuts--outer.main-city-slot-overlay-wrap {
   display: flex !important;

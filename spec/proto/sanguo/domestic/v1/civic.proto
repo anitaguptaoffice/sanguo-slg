@@ -20,6 +20,11 @@ message CityCivicView {
   int64 food_upkeep_per_hour = 10;
   int64 gold_per_hour = 11;
   int64 gold = 12;
+  int32 target_morale = 13;
+  int64 pacify_gold_cost = 14;
+  int32 pacify_morale_gain = 15;
+  int64 levy_resource_gain = 16;
+  int32 levy_morale_loss = 17;
 }
 
 // route: domestic.v1.GetCityCivic

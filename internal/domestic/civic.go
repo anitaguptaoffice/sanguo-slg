@@ -47,12 +47,19 @@ type CivicView struct {
 	FoodUpkeepHour int64
 	GoldPerHour    int64
 	Gold           int64
+	TargetMorale   int32
+	PacifyGoldCost int64
+	PacifyGain     int32
+	LevyGain       int64
+	LevyMoraleLoss int32
 }
 
 const civicBasePopulation = 1000
 const civicHousePopulation = 500
 const civicWorkerPerLevel = 50
 const civicPacifyGold = 100
+const civicPacifyMorale = 15
+const civicLevyMorale = 10
 
 func ensureCivic(c *CityState, now time.Time) {
 	if c.Civic.Population <= 0 {
@@ -274,6 +281,11 @@ func civicView(c *CityState, troops int64) CivicView {
 		FoodUpkeepHour: upkeep,
 		GoldPerHour:    c.Civic.Population * int64(c.Civic.TaxRate) * (100 + TechnicBonus(c, "tax_pct")) / 100000,
 		Gold:           c.Gold,
+		TargetMorale:   civicTargetMorale(c.Civic.TaxRate),
+		PacifyGoldCost: civicPacifyGold,
+		PacifyGain:     clampInt32(100-c.Civic.Morale, 0, civicPacifyMorale),
+		LevyGain:       c.Civic.Population / 2,
+		LevyMoraleLoss: clampInt32(c.Civic.Morale, 0, civicLevyMorale),
 	}
 	return view
 }
@@ -320,18 +332,12 @@ func (h *Hub) ApplyCivicDecree(ctx context.Context, cityID int64, decree, value 
 				return ErrInsufficientGold
 			}
 			c.Gold -= civicPacifyGold
-			c.Civic.Morale += 15
-			if c.Civic.Morale > 100 {
-				c.Civic.Morale = 100
-			}
+			c.Civic.Morale = clampInt32(c.Civic.Morale+civicPacifyMorale, 0, 100)
 		case DecreeLevy:
 			gain := c.Civic.Population / 2
 			c.Wallet.Food += gain
 			c.Wallet.Wood += gain
-			c.Civic.Morale -= 10
-			if c.Civic.Morale < 0 {
-				c.Civic.Morale = 0
-			}
+			c.Civic.Morale = clampInt32(c.Civic.Morale-civicLevyMorale, 0, 100)
 		case DecreeRename:
 			newName := strings.TrimSpace(name)
 			if utf8.RuneCountInString(newName) < 1 || utf8.RuneCountInString(newName) > 16 {

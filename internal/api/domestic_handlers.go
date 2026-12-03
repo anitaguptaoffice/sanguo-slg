@@ -221,7 +221,8 @@ func civicProto(v domestic.CivicView) *domesticv1.CityCivicView {
 		Morale: v.Morale, TaxRate: v.TaxRate, WorkRate: v.WorkRate,
 		EffectiveWorkRate: v.EffectiveWork, IdlePopulation: v.IdlePopulation,
 		Troops: v.Troops, FoodUpkeepPerHour: v.FoodUpkeepHour, GoldPerHour: v.GoldPerHour,
-		Gold: v.Gold,
+		Gold: v.Gold, TargetMorale: v.TargetMorale, PacifyGoldCost: v.PacifyGoldCost,
+		PacifyMoraleGain: v.PacifyGain, LevyResourceGain: v.LevyGain, LevyMoraleLoss: v.LevyMoraleLoss,
 	}
 }
 

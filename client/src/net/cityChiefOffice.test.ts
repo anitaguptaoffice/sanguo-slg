@@ -5,7 +5,7 @@ import {
   cityChiefAppointButtonDisabled,
   formatCityChiefCurrentLine,
   formatCityChiefGatewayError,
-  formatCityChiefProductionBonusStub,
+  formatCityChiefProductionBonus,
   heroIdsOnActiveMarch,
   parseCityChiefView,
 } from "@/net/cityChiefOffice";
@@ -42,9 +42,9 @@ describe("cityChiefOffice (CLIENT-hero-office-001)", () => {
     expect(cityChiefAppointButtonDisabled("idle", 43, marching)).toBe(false);
   });
 
-  it("production bonus stub tolerates missing bonus", () => {
-    expect(formatCityChiefProductionBonusStub(null)).toContain("占位");
-    expect(formatCityChiefProductionBonusStub({ production_bonus: 0.05 })).toContain("+5%");
+  it("shows the active production bonus and omits a missing bonus", () => {
+    expect(formatCityChiefProductionBonus(null)).toBe("");
+    expect(formatCityChiefProductionBonus({ production_bonus: 0.05 })).toContain("+5%");
   });
 
   it("round-trips GetCityChiefRequest", () => {
