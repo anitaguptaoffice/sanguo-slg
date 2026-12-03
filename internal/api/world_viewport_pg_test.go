@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
@@ -33,11 +34,16 @@ func TestPGWorldViewportGateway(t *testing.T) {
 		INSERT INTO player_city(server_id, city_id, player_id, name, x, y, is_capital) VALUES (1, 4, 7, '主城', 21, 20, true);
 		INSERT INTO city_building(server_id, city_id, slot_key, building_cfg_id, level) VALUES (1, 4, 'hall', 1, 4);
 		INSERT INTO field_army(server_id, army_id, owner_player_id, x, y) VALUES
-			(1,1,7,10,20), (1,2,7,30,20), (1,3,7,10,20), (1,4,7,10,20), (1,5,7,10,20);
-		INSERT INTO march_order(server_id,march_id,army_id,from_x,from_y,to_x,to_y,purpose,depart_at,arrive_at,status,return_finish_at)
-		SELECT 1, id, id, 10, 20, 30, 20, 1, '2026-11-10 00:00Z', '2026-11-10 00:10Z', phase, finish::timestamptz
+			(1,1,7,10,20), (1,2,8,30,20), (1,3,7,10,20), (1,4,7,10,20), (1,5,7,10,20);
+		INSERT INTO march_order(server_id,march_id,army_id,from_x,from_y,to_x,to_y,purpose,depart_at,arrive_at,status,return_finish_at,origin_city_id)
+		SELECT 1, id, id, 10, 20, 30, 20, 1, '2026-11-10 00:00Z', '2026-11-10 00:10Z', phase, finish::timestamptz, 4
 		FROM (VALUES (1,1,NULL), (2,3,'2026-11-10 00:18Z'), (3,2,NULL), (4,4,NULL),
-		             (5,3,'2026-11-10 00:12Z')) AS v(id,phase,finish)`); err != nil {
+		             (5,3,'2026-11-10 00:12Z')) AS v(id,phase,finish);
+		INSERT INTO scout_report(server_id,player_id,x,y,tier,target_name,detail) VALUES
+		    (1,7,21,20,1,'早期观察','{"defender_troops":20}'),
+		    (1,7,21,20,2,'最近观察','{"defender_troops":40}'),
+		    (1,8,21,20,4,'他人的观察','{"defender_troops":80}'),
+		    (1,7,20,20,4,'其他地点','{"defender_troops":90}')`); err != nil {
 		t.Fatal(err)
 	}
 
@@ -78,6 +84,10 @@ func TestPGWorldViewportGateway(t *testing.T) {
 		oldRecall.GetReturnStartProgress() != 0.6 {
 		t.Fatalf("legacy recall waypoint: %v", oldRecall)
 	}
+	if outbound.GetOriginCityId() != 4 || outbound.GetPurpose() != 1 ||
+		returning.GetOriginCityId() != 0 || returning.GetPurpose() != 0 {
+		t.Fatalf("private tracking fields: own %v, other %v", outbound, returning)
+	}
 	if len(view.GetProvinces()) != world.ProvinceCount {
 		t.Fatalf("viewport provinces %d, want %d", len(view.GetProvinces()), world.ProvinceCount)
 	}
@@ -107,6 +117,10 @@ func TestPGWorldViewportGateway(t *testing.T) {
 	}
 	if len(tile.GetActions()) == 0 {
 		t.Fatal("detail actions empty")
+	}
+	if scout := tile.GetRecentScout(); scout.GetTier() != 2 || scout.GetCreatedAtMs() <= 0 ||
+		!strings.Contains(scout.GetDetail(), "40") {
+		t.Fatalf("expected only the viewer's latest observation at this tile: %v", scout)
 	}
 
 	out := srv.GatewayRouter().Dispatch(ctx, &commonv1.ClientPacket{

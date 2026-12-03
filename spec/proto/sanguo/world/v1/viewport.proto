@@ -48,6 +48,9 @@ message WorldMarchLine {
   int64 return_start_at_ms = 11;
   // 折返点占原始去程的比例，范围 0..1。正常到达目标后返程为 1。
   optional double return_start_progress = 12;
+  // Only included for the owner so the map can open the correct city's orders.
+  int64 origin_city_id = 13;
+  int32 purpose = 14;
 }
 
 // 州郡中心：供大地图"州郡跳转"使用。
@@ -78,6 +81,14 @@ message GetWorldTileDetailResponse {
   int32 garrison_tier = 3;
   int32 resource_bonus_percent = 4;
   int32 distance_from_capital = 5;
+  WorldTileScoutReport recent_scout = 6;
+}
+
+// Latest observation for the authenticated viewer at this location.
+message WorldTileScoutReport {
+  int32 tier = 1;
+  string detail = 2;
+  int64 created_at_ms = 3;
 }
 
 // 附属野地：本城已占领的野地列表。

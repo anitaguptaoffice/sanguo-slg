@@ -2,6 +2,8 @@ import type { AssetLoader } from "@/engine/AssetLoader";
 import { MARCH_PHASE_MARCHING, MARCH_PHASE_RETURNING } from "@/net/marchArrival";
 import type { GatewayPort } from "@/net/GatewayClient";
 import type { MainCitySession } from "@/net/bootstrapSession";
+import type { BattleReportMarch } from "@/net/battleReportDetailSummary";
+import { formatTroopStacks, MARCH_PHASE_RETURNED, type MarchSummary } from "@/net/militaryFormat";
 import {
   clampCamera,
   fetchRadius,
@@ -37,12 +39,16 @@ import {
   type WorldMapMarchDrawInput,
 } from "@/net/worldMapMarchInterp";
 
+import type { MarchDestination } from "@/net/marchFormSummary";
+
 export type WorldMapDeps = {
   gateway: () => GatewayPort;
   getSession: () => MainCitySession | null;
-  onMarchTarget: (x: number, y: number, marchPurpose?: number) => void;
+  onMarchTarget: (destination: MarchDestination, marchPurpose?: number) => void;
   /** 采集/野地管理等次要入口：回主城并打开「世界」面板定位格点。 */
-  onOpenWorldAtTile?: (x: number, y: number) => void;
+  onOpenWorldAtTile?: (x: number, y: number, prepareGather: boolean) => void;
+  onTrackMarch?: (marchId: number, originCityId?: number) => void;
+  onCloseTracking?: () => boolean;
   /** Optional R1-S6 art; procedural shapes remain the fallback. */
   assets?: AssetLoader;
 };
@@ -83,6 +89,8 @@ type Tile = {
 type MarchLine = WorldMapMarchDrawInput & {
   march_id: number;
   owner_player_id: number;
+  origin_city_id?: number;
+  purpose?: number;
 };
 
 type Province = { province_id: number; name: string; x: number; y: number };
@@ -93,6 +101,7 @@ type TileDetail = {
   garrison_tier: number;
   resource_bonus_percent: number;
   distance_from_capital: number;
+  recent_scout?: { tier?: number; detail?: string; created_at_ms?: number };
 };
 
 function textForMarkup(value: string): string {
@@ -103,6 +112,41 @@ function textForMarkup(value: string): string {
 
 const MAP_SIZE = 500;
 const FETCH_DELAY_MS = 140;
+const SCOUT_PURPOSE = 2;
+
+function scoutReadout(raw: string | undefined): { summary: string; facts: string[] } {
+  const empty = { summary: "未获得守军数据", facts: [] };
+  if (!raw) return empty;
+  try {
+    const data = JSON.parse(raw) as {
+      defender_troops?: number; hero_name?: string; hero_level?: number;
+      troops?: { UnitCfgID?: number; Count?: number }[];
+      hero_force?: number; hero_intel?: number; loot?: Record<string, number>;
+    } | null;
+    if (!data) return empty;
+    const lines: string[] = [];
+    const facts: string[] = [];
+    if (Number.isSafeInteger(data.defender_troops)) lines.push(`守军 ${data.defender_troops!.toLocaleString("zh-CN")} 人`);
+    if (data.hero_name) lines.push(`守将 ${data.hero_name}${data.hero_level ? ` · ${data.hero_level} 级` : ""}`);
+    if (data.troops?.length) {
+      const stacks = formatTroopStacks(data.troops.map(t => ({ unit_cfg_id: t.UnitCfgID, count: t.Count })));
+      if (stacks && stacks !== "无") facts.push(stacks);
+    }
+    const heroStats = [[data.hero_force, "武力"], [data.hero_intel, "智力"]] as const;
+    const attributes = heroStats.filter(([value]) => Number.isSafeInteger(value))
+      .map(([value, label]) => `${label} ${value}`);
+    if (attributes.length) facts.push(attributes.join(" · "));
+    const resources = [["food", "粮食"], ["wood", "木材"], ["stone", "石料"], ["iron", "铁矿"], ["gold", "黄金"]] as const;
+    const loot = resources.flatMap(([key, label]) => {
+      const value = data.loot?.[key];
+      return value && value > 0 && Number.isSafeInteger(value) ? [`${label} ${value.toLocaleString("zh-CN")}`] : [];
+    });
+    if (loot.length) facts.push(`可见战利品 · ${loot.join("、")}`);
+    return { summary: lines.join(" · ") || empty.summary, facts };
+  } catch {
+    return empty;
+  }
+}
 
 /** Full-screen isometric world map. Owns its canvas and detail card; the main
  *  city scene keeps running underneath and the gateway connection is untouched. */
@@ -110,15 +154,21 @@ export class WorldMapScene {
   private layer!: HTMLElement;
   private canvas!: HTMLCanvasElement;
   private detail!: HTMLElement;
+  private marchTargets!: HTMLElement;
   private statusEl!: HTMLElement;
   private provinceSelect!: HTMLSelectElement;
-  private clickTrap: ((ev: MouseEvent) => void) | null = null;
+  private marchButtons = new Map<number, HTMLButtonElement>();
+  private battlefield: BattleReportMarch | undefined;
+  private returnsToReport = false;
+  private trackedMarchId: number | null = null;
 
   private camera: Camera = { centerX: 60, centerY: 60, zoom: 1 };
   private tiles = new Map<string, Tile>();
   private marches: MarchLine[] = [];
   private provinces: Province[] = [];
   private selected: { x: number; y: number } | null = null;
+  private marchDestination: MarchDestination | null = null;
+  private tileDetailRead = 0;
   private specialCities: SpecialCityMarker[] = [];
   private fetchTimer: number | null = null;
   private fetchGeneration = 0;
@@ -128,6 +178,7 @@ export class WorldMapScene {
   private dragLast: { x: number; y: number } | null = null;
   private pointerId: number | null = null;
   private opened = false;
+  private returnFocus: HTMLElement | null = null;
   private onKeyDown: ((ev: KeyboardEvent) => void) | null = null;
 
   constructor(private readonly parent: HTMLElement, private readonly deps: WorldMapDeps) {}
@@ -149,11 +200,12 @@ export class WorldMapScene {
           <button type="button" data-action="world-map-home">定位主城</button>
           <button type="button" data-action="world-map-zoom-out" aria-label="缩小">−</button>
           <button type="button" data-action="world-map-zoom-in" aria-label="放大">＋</button>
-          <button type="button" data-action="world-map-close">返回主城</button>
+          <button type="button" data-action="world-map-close" data-role="world-map-back">返回主城</button>
         </div>
       </div>
       <div class="world-map-canvas-wrap" data-role="world-map-canvas-wrap">
-        <canvas data-role="world-map-canvas"></canvas>
+        <canvas data-role="world-map-canvas" tabindex="-1"></canvas>
+        <div class="world-map-march-targets" data-role="world-map-march-targets"></div>
       </div>
       <div class="map-footer">
         <div class="world-map-status world-map-status-line" data-role="world-map-status"></div>
@@ -164,10 +216,11 @@ export class WorldMapScene {
           <span><i class="world-map-legend-swatch world-map-huangjin-swatch"></i>黄巾</span>
         </div>
       </div>
-      <aside class="world-map-detail world-map-detail-card hidden" data-role="world-map-detail"></aside>
+      <aside class="world-map-detail world-map-detail-card hidden" data-role="world-map-detail" aria-label="格点详情"></aside>
     `;
     this.canvas = this.layer.querySelector('[data-role="world-map-canvas"]') as HTMLCanvasElement;
     this.detail = this.layer.querySelector('[data-role="world-map-detail"]') as HTMLElement;
+    this.marchTargets = this.layer.querySelector('[data-role="world-map-march-targets"]') as HTMLElement;
     this.statusEl = this.layer.querySelector('[data-role="world-map-status"]') as HTMLElement;
     this.provinceSelect = this.layer.querySelector('[data-field="province"]') as HTMLSelectElement;
     this.parent.appendChild(this.layer);
@@ -189,6 +242,8 @@ export class WorldMapScene {
 
   detach(): void {
     this.close();
+    if (this.onKeyDown) window.removeEventListener("keydown", this.onKeyDown);
+    this.onKeyDown = null;
     this.layer?.removeEventListener("click", this.onClick);
     this.canvas?.removeEventListener("pointerdown", this.onPointerDown);
     this.canvas?.removeEventListener("pointermove", this.onPointerMove);
@@ -203,14 +258,13 @@ export class WorldMapScene {
     return this.opened;
   }
 
-  openAtTile(x: number, y: number): void {
-    this.open(x, y);
-    if (this.opened) void this.selectTile(x, y);
-  }
-
   open(centerX: number, centerY: number): void {
     if (!this.layer) return;
+    if (!this.opened && document.activeElement instanceof HTMLElement) this.returnFocus = document.activeElement;
     this.opened = true;
+    this.battlefield = undefined;
+    this.returnsToReport = false;
+    this.layer.querySelector('[data-role="world-map-back"]')!.textContent = "返回主城";
     this.camera = clampCamera({ centerX, centerY, zoom: this.camera.zoom }, MAP_SIZE);
     this.layer.classList.remove("hidden");
     this.selected = null;
@@ -225,7 +279,11 @@ export class WorldMapScene {
     this.setStatus("拖拽平移，滚轮或按钮缩放；点击格点查看详情。");
     if (!this.onKeyDown) {
       this.onKeyDown = (ev: KeyboardEvent) => {
-        if (!this.opened || ev.key !== "Escape") return;
+        if (!this.opened || ev.defaultPrevented || ev.key !== "Escape") return;
+        if (this.deps.onCloseTracking?.()) {
+          ev.preventDefault();
+          return;
+        }
         if (!this.detail.classList.contains("hidden")) {
           ev.preventDefault();
           this.hideDetail();
@@ -238,10 +296,54 @@ export class WorldMapScene {
     }
   }
 
+  openAtTile(x: number, y: number, context?: { march?: BattleReportMarch; source?: "fields" }): void {
+    const size = this.size();
+    const point = projectTile(x, y, this.camera, size);
+    const sameTile = this.selected?.x === x && this.selected.y === y;
+    const keepCamera = sameTile &&
+      point.x >= 16 && point.x <= size.width - 16 && point.y >= 16 && point.y <= size.height - 16;
+    const returnsToReport = context ? context.source !== "fields" : this.opened && this.returnsToReport;
+    const battle = context ? context.march : this.opened && sameTile ? this.battlefield : undefined;
+    this.open(keepCamera ? this.camera.centerX : x, keepCamera ? this.camera.centerY : y);
+    if (!this.opened) return;
+    this.battlefield = battle;
+    this.returnsToReport = returnsToReport;
+    const back = this.layer.querySelector('[data-role="world-map-back"]')!;
+    if (returnsToReport) back.textContent = "返回战报";
+    else if (context?.source === "fields") back.textContent = "返回野地管理";
+    void this.selectTile(x, y, true);
+  }
+
+  getMarchTiming(id: number) {
+    return this.marches.find(march => march.march_id === id);
+  }
+
+  setTrackedMarch(id: number | null): void {
+    this.trackedMarchId = id;
+    for (const [marchId, button] of this.marchButtons) button.setAttribute("aria-pressed", String(marchId === id));
+  }
+
+  refreshMarchRoutes(): void {
+    this.scheduleFetch(0);
+  }
+
+  syncBattlefieldMarches(marches: readonly MarchSummary[]): void {
+    const battle = this.battlefield;
+    if (!this.opened || battle?.return_state !== "returning" || !battle.march_id) return;
+    if (!marches.some(march => march.march_id === battle.march_id && march.phase === MARCH_PHASE_RETURNED)) return;
+    this.battlefield = { ...battle, return_state: "returned" };
+    this.renderBattlefieldReturn();
+  }
+
   close(): void {
+    const focus = this.opened ? this.returnFocus : null;
     this.opened = false;
+    this.deps.onCloseTracking?.();
     this.fetchGeneration++;
     this.marches = [];
+    this.trackedMarchId = null;
+    this.marchButtons.clear();
+    this.marchTargets?.replaceChildren();
     this.dragging = false;
     this.dragLast = null;
     if (this.fetchTimer != null) {
@@ -250,6 +352,8 @@ export class WorldMapScene {
     }
     this.layer?.classList.add("hidden");
     this.hideDetail();
+    this.returnFocus = null;
+    if (focus?.isConnected && !focus.closest(".hidden,[hidden]")) focus.focus({ preventScroll: true });
   }
 
   private onResize = (): void => {
@@ -280,6 +384,22 @@ export class WorldMapScene {
       case "world-map-close":
         this.close();
         break;
+      case "world-map-detail-close":
+        this.hideDetail();
+        this.canvas.focus({ preventScroll: true });
+        break;
+      case "world-map-track-march": {
+        const march = this.marches.find(row => row.march_id === Number(target.dataset.marchId));
+        if (march && march.owner_player_id === this.deps.getSession()?.player.player_id) {
+          this.hideDetail();
+          this.setTrackedMarch(march.march_id);
+          this.deps.onTrackMarch?.(march.march_id, march.origin_city_id);
+        }
+        break;
+      }
+      case "world-map-retry-tile":
+        if (this.selected) void this.selectTile(this.selected.x, this.selected.y, true);
+        break;
       case "world-map-home": {
         const session = this.deps.getSession();
         if (session) this.jumpTo(session.cityX ?? 60, session.cityY ?? 60);
@@ -292,18 +412,18 @@ export class WorldMapScene {
         this.setZoom(Math.max(MIN_ZOOM, this.camera.zoom - 0.5));
         break;
       case "world-map-march": {
+        const destination = this.marchDestination;
+        if (!destination) break;
         const purpose = Number(target.getAttribute("data-march-purpose"));
-        const x = this.selected?.x ?? this.camera.centerX;
-        const y = this.selected?.y ?? this.camera.centerY;
-        this.deps.onMarchTarget(x, y, Number.isFinite(purpose) && purpose > 0 ? purpose : undefined);
         this.close();
+        this.deps.onMarchTarget(destination, Number.isFinite(purpose) && purpose > 0 ? purpose : undefined);
         break;
       }
       case "world-map-open-world": {
         const x = this.selected?.x ?? this.camera.centerX;
         const y = this.selected?.y ?? this.camera.centerY;
-        this.deps.onOpenWorldAtTile?.(x, y);
         this.close();
+        this.deps.onOpenWorldAtTile?.(x, y, target.dataset.ownedAction === "gather");
         break;
       }
     }
@@ -316,6 +436,8 @@ export class WorldMapScene {
   };
 
   private jumpTo(x: number, y: number): void {
+    this.deps.onCloseTracking?.();
+    this.hideDetail();
     this.camera = clampCamera({ ...this.camera, centerX: x, centerY: y }, MAP_SIZE);
     this.requestRender();
     this.scheduleFetch(0);
@@ -329,7 +451,7 @@ export class WorldMapScene {
   }
 
   private onPointerDown = (ev: PointerEvent): void => {
-    if (ev.button !== 0) return;
+    if (ev.button !== 0 || this.dragging) return;
     this.dragging = true;
     this.dragMoved = 0;
     this.dragLast = { x: ev.clientX, y: ev.clientY };
@@ -339,7 +461,7 @@ export class WorldMapScene {
   };
 
   private onPointerMove = (ev: PointerEvent): void => {
-    if (!this.dragging || !this.dragLast) return;
+    if (!this.dragging || !this.dragLast || ev.pointerId !== this.pointerId) return;
     const dx = ev.clientX - this.dragLast.x;
     const dy = ev.clientY - this.dragLast.y;
     this.dragLast = { x: ev.clientX, y: ev.clientY };
@@ -357,7 +479,7 @@ export class WorldMapScene {
   };
 
   private onPointerUp = (ev: PointerEvent): void => {
-    if (!this.dragging) return;
+    if (!this.dragging || ev.pointerId !== this.pointerId) return;
     this.dragging = false;
     this.canvas.style.cursor = "grab";
     if (this.pointerId != null && this.canvas.hasPointerCapture?.(this.pointerId)) {
@@ -365,7 +487,7 @@ export class WorldMapScene {
     }
     this.pointerId = null;
     this.dragLast = null;
-    if (this.dragMoved < 6) {
+    if (ev.type !== "pointercancel" && this.dragMoved < 6) {
       const rect = this.canvas.getBoundingClientRect();
       const tile = tileAtScreen(
         { x: ev.clientX - rect.left, y: ev.clientY - rect.top },
@@ -416,7 +538,18 @@ export class WorldMapScene {
       if (!this.opened || generation !== this.fetchGeneration) return;
       if (this.tiles.size > 20000) this.tiles.clear();
       for (const tile of reply.tiles ?? []) this.tiles.set(`${tile.x}:${tile.y}`, tile);
+      const wasScouting = this.isScoutingSelection();
       this.marches = reply.marches ?? [];
+      for (const [id, marker] of this.marchButtons) {
+        if (this.marches.some(march => march.march_id === id)) continue;
+        marker.remove();
+        this.marchButtons.delete(id);
+      }
+      if (wasScouting && !this.isScoutingSelection() && this.selected && !this.detail.classList.contains("hidden")) {
+        void this.selectTile(this.selected.x, this.selected.y, true);
+      } else {
+        this.updateScoutStatus();
+      }
       if (reply.provinces?.length) {
         this.provinces = reply.provinces;
         this.fillProvinceSelect();
@@ -478,8 +611,12 @@ export class WorldMapScene {
     return this.specialCities.find((city) => city.x === x && city.y === y);
   }
 
-  private async selectTile(x: number, y: number): Promise<void> {
+  private async selectTile(x: number, y: number, preserveBattle = false): Promise<void> {
+    this.deps.onCloseTracking?.();
+    if (!preserveBattle) this.battlefield = undefined;
     this.selected = { x, y };
+    this.hideDetail();
+    const read = this.tileDetailRead;
     this.requestRender();
     const special = this.specialCityAt(x, y);
     if (special) {
@@ -488,18 +625,22 @@ export class WorldMapScene {
     }
     const gateway = this.deps.gateway();
     if (!gateway) return;
+    this.showTileStatus(x, y, "正在读取格点…");
     try {
       const detail = (await gateway.getWorldTileDetail(x, y)) as TileDetail;
-      if (this.selected?.x !== x || this.selected?.y !== y) return;
+      if (!this.opened || this.tileDetailRead !== read) return;
       this.showDetail(detail);
     } catch {
-      if (this.selected?.x === x && this.selected?.y === y) this.setStatus("暂时无法读取此地详情，请重新选择。");
+      if (this.opened && this.tileDetailRead === read) this.showTileStatus(x, y, "暂时无法读取此地详情。", true);
     }
   }
 
   private showSpecialCityDetail(city: SpecialCityMarker): void {
     const types = ["", "县城", "郡城", "州城", "都城"];
     const owner = city.owner_guild_id > 0 ? (city.owner_guild_name || "已被联盟占领") : "中立";
+    this.marchDestination = city.locked ? null : {
+      x: city.x, y: city.y, name: city.name, detail: `${types[city.city_type] || "名城"} · ${owner}`,
+    };
     const elite = city.unit_name ? ` · 精锐 ${city.unit_name}` : "";
     this.detail.innerHTML = `
       <div class="world-map-detail-head">
@@ -514,8 +655,37 @@ export class WorldMapScene {
         : `<button type="button" data-action="world-map-march" class="world-map-detail-btn world-map-detail-btn--primary">出征名城 (${city.x}, ${city.y})</button>`}
     `;
     this.detail.classList.remove("hidden");
-    const close = this.detail.querySelector('[data-action="world-map-detail-close"]');
-    close?.addEventListener("click", () => this.hideDetail());
+  }
+
+  private showTileStatus(x: number, y: number, message: string, retry = false): void {
+    this.detail.innerHTML = `<div class="world-map-detail-head"><strong>格点 (${x}, ${y})</strong>
+      <button type="button" data-action="world-map-detail-close" class="world-map-detail-close" aria-label="关闭格点详情">×</button>
+    </div><p class="world-map-detail-meta" role="status">${message}</p>
+    ${retry ? '<button type="button" data-action="world-map-retry-tile" class="world-map-detail-btn world-map-detail-btn--secondary">重试</button>' : ""}`;
+    this.detail.classList.remove("hidden");
+  }
+
+  private isScoutingSelection(): boolean {
+    const selected = this.selected;
+    const viewer = this.deps.getSession()?.player.player_id;
+    return !!selected && this.marches.some(march => march.owner_player_id === viewer &&
+      march.purpose === SCOUT_PURPOSE && march.phase === MARCH_PHASE_MARCHING &&
+      march.to_x === selected.x && march.to_y === selected.y);
+  }
+
+  private updateScoutStatus(): void {
+    const status = this.detail.querySelector<HTMLElement>('[data-role="map-scout-status"]');
+    if (status) status.textContent = this.isScoutingSelection() ? "侦察进行中" : "尚未侦察";
+  }
+
+  private renderBattlefieldReturn(): void {
+    const status = this.detail.querySelector<HTMLElement>('[data-role="map-battle-return"]');
+    if (!status) return;
+    const state = this.battlefield?.return_state;
+    status.hidden = !state;
+    status.textContent = state === "returned" ? "本战部队已归队" : state === "returning" ? "本战部队返程中" :
+      state === "no_survivors" ? "本战无人归队" : "";
+    status.dataset.state = state ?? "";
   }
 
   private renderTileActionButton(spec: WorldMapTileActionSpec): string {
@@ -526,7 +696,8 @@ export class WorldMapScene {
       spec.variant === "primary"
         ? "world-map-detail-btn world-map-detail-btn--primary"
         : "world-map-detail-btn world-map-detail-btn--secondary";
-    return `<button type="button" class="${className}" data-action="${dataAction}"${purpose}>${spec.label}</button>`;
+    const owned = spec.kind === "open-world-gather" ? ' data-owned-action="gather"' : "";
+    return `<button type="button" class="${className}" data-action="${dataAction}"${purpose}${owned}>${spec.label}</button>`;
   }
 
   private showDetail(detail: TileDetail): void {
@@ -538,6 +709,10 @@ export class WorldMapScene {
         : "无主";
     const isCity = tile.terrain === 0;
     const site = isCity ? "" : tile.npc_kind === 1 ? "黄巾营寨" : "普通野地";
+    this.marchDestination = {
+      x: tile.x, y: tile.y, name: `${site || terrainLabel(tile.terrain)} · ${tile.level} 级`,
+      detail: [!isCity ? terrainLabel(tile.terrain) : "", tile.province_name, owner].filter(Boolean).join(" · "),
+    };
     const ownCity = tile.owner_player_id === viewer && tile.owner_city_id > 0;
     const { primary, secondary } = buildWorldMapTileActionSpecs(detail.actions ?? [], {
       ownCity,
@@ -547,25 +722,48 @@ export class WorldMapScene {
     const secondaryHtml = secondary
       .map((spec) => this.renderTileActionButton(spec))
       .join("");
+    const recent = detail.recent_scout;
+    const observed = recent?.created_at_ms ? new Date(recent.created_at_ms) : null;
+    const stamp = observed?.toLocaleString("zh-CN", {
+      month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false,
+    }) ?? "";
+    const observation = recent && scoutReadout(recent.detail);
+    const scout = recent
+      ? `<section class="world-map-scout" data-role="world-map-scout">
+          <div><strong>最新侦察</strong><span>${recent.tier ? `${recent.tier} 级情报` : ""}${stamp ? ` · ${stamp}` : ""}</span></div>
+          <p>${textForMarkup(observation!.summary)}</p>
+          ${observation!.facts.length ? `<details><summary>查看侦察明细</summary>
+            ${observation!.facts.map(fact => `<p>${textForMarkup(fact)}</p>`).join("")}</details>` : ""}
+        </section>`
+      : !ownCity ? '<p class="world-map-scout world-map-scout-empty" data-role="map-scout-status"></p>' : "";
     this.detail.innerHTML = `
       <div class="world-map-detail-head">
-        <strong>${terrainLabel(tile.terrain)} · ${tile.level} 级</strong>
-        <button type="button" class="world-map-detail-close" data-action="world-map-detail-close" aria-label="关闭">×</button>
+        <div><strong>${site || terrainLabel(tile.terrain)} · ${tile.level || tile.city_level || 1} 级</strong>
+          <span class="world-map-detail-meta">${textForMarkup(tile.province_name || "州郡未明")} · (${tile.x}, ${tile.y})</span></div>
+        <button type="button" class="world-map-detail-close" data-action="world-map-detail-close" aria-label="关闭格点详情">×</button>
       </div>
-      <p class="world-map-detail-meta">坐标 (${tile.x}, ${tile.y}) · ${textForMarkup(tile.province_name || "州郡未明")}</p>
-      <p class="world-map-detail-meta">${site ? site + " · " : ""}归属：${textForMarkup(owner)}</p>
-      <p class="world-map-detail-meta">守军等级 ${detail.garrison_tier} · 产量加成 ${detail.resource_bonus_percent}% · 距主城 ${detail.distance_from_capital}</p>
+      <p class="world-map-ownership" data-role="map-tile-owner"><span>${terrainLabel(tile.terrain)}</span>
+        <strong${ownCity ? ' class="is-own"' : ""}>${textForMarkup(owner)}</strong></p>
+      <dl class="world-map-detail-stats">
+        ${!isCity ? `<div><dt>守军规模</dt><dd>${detail.garrison_tier ? `${detail.garrison_tier} 档` : "—"}</dd></div>
+        <div><dt>产量加成</dt><dd>${detail.resource_bonus_percent ?? 0}%</dd></div>` : ""}
+        <div><dt>距主城</dt><dd>${detail.distance_from_capital ?? 0} 格</dd></div>
+      </dl>
+      ${scout}
+      <p class="world-map-battle-return" data-role="map-battle-return" role="status" hidden></p>
       ${showActions ? `<div class="world-map-detail-actions">
         ${this.renderTileActionButton(primary)}
         ${secondaryHtml ? `<div class="world-map-detail-actions-secondary">${secondaryHtml}</div>` : ""}
       </div>` : ""}
     `;
     this.detail.classList.remove("hidden");
-    const close = this.detail.querySelector('[data-action="world-map-detail-close"]');
-    close?.addEventListener("click", () => this.hideDetail());
+    this.updateScoutStatus();
+    this.renderBattlefieldReturn();
   }
 
   private hideDetail(): void {
+    this.tileDetailRead++;
+    this.marchDestination = null;
     this.detail.classList.add("hidden");
     this.detail.innerHTML = "";
   }
@@ -840,8 +1038,27 @@ export class WorldMapScene {
     return true;
   }
 
+  private placeMarchButton(march: MarchLine, left: number, top: number, width: number, returning: boolean): void {
+    let button = this.marchButtons.get(march.march_id);
+    if (!button) {
+      button = document.createElement("button");
+      button.type = "button";
+      button.className = "world-map-march-hit";
+      button.dataset.action = "world-map-track-march";
+      button.dataset.marchId = String(march.march_id);
+      button.setAttribute("aria-pressed", String(this.trackedMarchId === march.march_id));
+      this.marchTargets.append(button);
+      this.marchButtons.set(march.march_id, button);
+    }
+    button.style.width = `${width}px`;
+    button.style.transform = `translate(${left}px, ${top}px)`;
+    const label = `查看${returning ? "返程" : "出征"}部队军情 · (${march.to_x}, ${march.to_y})`;
+    if (button.getAttribute("aria-label") !== label) button.setAttribute("aria-label", label);
+  }
+
   private drawMarches(ctx: CanvasRenderingContext2D, size: { width: number; height: number }): void {
-    if (!this.marches.length) return;
+    const clickable = new Set<number>();
+    const viewer = this.deps.getSession()?.player.player_id;
     const nowMs = Date.now();
     const dashOffset = (nowMs / 40) % 16;
     ctx.save();
@@ -900,8 +1117,18 @@ export class WorldMapScene {
         ctx.fillStyle = "#fff4db";
         ctx.fillText(label, left + labelWidth / 2, marker.y + 27);
         ctx.fillText(eta, marker.x, marker.y + 27);
+        if (this.deps.onTrackMarch && viewer && march.owner_player_id === viewer &&
+            left < size.width && left + timerWidth + labelWidth > 0 && marker.y >= 0 && marker.y < size.height) {
+          clickable.add(march.march_id);
+          this.placeMarchButton(march, left, marker.y - 10, timerWidth + labelWidth, returning);
+        }
       }
     }
     ctx.restore();
+    for (const [id, button] of this.marchButtons) {
+      if (clickable.has(id)) continue;
+      button.remove();
+      this.marchButtons.delete(id);
+    }
   }
 }

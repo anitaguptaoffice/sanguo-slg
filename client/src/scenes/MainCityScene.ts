@@ -754,7 +754,9 @@ export class MainCityScene implements Scene {
     this.worldMap = new WorldMapScene(parent, {
       gateway: () => this.gateway,
       getSession: () => this.session,
-      onMarchTarget: (x, y, purpose) => this.prefillMarchTargetFromWorld(x, y, purpose),
+      onMarchTarget: (destination, purpose) => this.prefillMarchTargetFromWorld(destination, purpose),
+      onTrackMarch: (marchId, cityId) => this.marchList.trackOnMap(marchId, cityId),
+      onCloseTracking: () => this.marchList?.closeMapTracking() ?? false,
       onOpenWorldAtTile: (x, y) => {
         this.world.openAndFocusTile(x, y);
         this.status = `已在「世界」面板定位格点 (${x}, ${y})`;
@@ -937,10 +939,13 @@ export class MainCityScene implements Scene {
           this.renderHud();
         },
         onOpenReplayWorldTile: (summary) => { if (currentScene()) this.openWorldTileFromBattleReport(summary); },
-        onOpenBattlefield: (summary) => {
+        onOpenBattlefield: (summary, march) => {
           if (!currentScene()) return;
           const coord = extractBattleReportReplayCoord(summary);
-          if (coord) this.worldMap.openAtTile(coord.wx, coord.wy);
+          if (coord) {
+            this.worldMap.openAtTile(coord.wx, coord.wy, { march });
+            if (march?.return_state === "returning") void this.refreshMinimapMarches();
+          }
         },
         onListIntelJump: (summary) => { if (currentScene()) this.jumpFromBattleReportListToIntelOrMinimap(summary); },
         filterListSkinAssets: this.assets,
@@ -959,6 +964,8 @@ export class MainCityScene implements Scene {
       {
         assets: this.assets,
         nowMs: () => this.marchClockMs,
+        getMapMarchTiming: id => this.worldMap.getMarchTiming(id),
+        onMapTrackingClosed: () => this.worldMap.setTrackedMarch(null),
         getWorldSelectedGrid: () => this.world?.getSelectedGrid() ?? null,
         onMarchesUpdated: (marches) => { if (currentScene()) this.applyMarchesSnapshot(marches); },
         onMarchArrivalReminders: (reminders) => { if (currentScene()) this.applyMarchArrivalHudReminders(reminders); },
@@ -976,8 +983,8 @@ export class MainCityScene implements Scene {
             this.renderHud();
             return;
           }
-          this.world.openAndFocusTile(tx!, ty!);
-          this.focusMinimapOnWorldGrid(tx!, ty!);
+          this.marchList.closeMapTracking();
+          this.worldMap.openAtTile(tx!, ty!);
           this.status = `世界：已定位军情目的格 (${tx},${ty})`;
           this.renderHud();
         },
@@ -1845,13 +1852,21 @@ export class MainCityScene implements Scene {
   private async recallMarch(march: MarchSummary): Promise<void> {
     const id = march.march_id ?? 0;
     if (!id) return;
+    let message: string;
     try {
       await this.gateway.recallMarch(id);
-      this.status = `行军 #${id} 已召回，部队返程中`;
+      message = "已召回，部队返程中";
     } catch (error) {
       this.status = formatPanelGatewayErrorFromUnknown("march", error);
+      this.marchList.setTrackingFeedback(this.status);
+      this.renderHud();
+      return;
     }
+    this.status = message;
+    this.marchList.setTrackingFeedback(message);
     this.renderHud();
+    this.worldMap.refreshMarchRoutes();
+    this.marchList.refreshNow();
   }
 
   private async speedupMarch(march: MarchSummary): Promise<void> {
@@ -1862,7 +1877,8 @@ export class MainCityScene implements Scene {
         reduced_sec?: number;
       };
       const minutes = Math.max(1, Math.round((result.reduced_sec ?? 0) / 60));
-      this.status = `行军 #${id} 急行军，缩短 ${minutes} 分钟`;
+      this.status = `急行军已生效，缩短 ${minutes} 分钟`;
+      this.marchList.setTrackingFeedback(this.status);
       if (this.session) {
         this.session.bag = this.session.bag
           .map((stack) =>
@@ -1872,8 +1888,11 @@ export class MainCityScene implements Scene {
           )
           .filter((stack) => stack.quantity > 0);
       }
+      this.worldMap.refreshMarchRoutes();
+      this.marchList.refreshNow();
     } catch (error) {
       this.status = formatPanelGatewayErrorFromUnknown("march", error);
+      this.marchList.setTrackingFeedback(this.status);
     }
     this.renderHud();
   }
@@ -1884,27 +1903,21 @@ export class MainCityScene implements Scene {
     this.renderHud();
   }
 
-  private prefillMarchTargetFromWorld(x: number, y: number, marchPurpose?: number): void {
-    this.openMilitaryPanel();
+  private prefillMarchTargetFromWorld(destination: MarchDestination, marchPurpose?: number): void {
+    const { x, y } = destination;
+    this.openMilitaryPanel("march");
     const xInput = this.field("to-x") as HTMLInputElement | null;
     const yInput = this.field("to-y") as HTMLInputElement | null;
-    if (xInput) {
-      xInput.value = String(x);
-      xInput.dispatchEvent(new Event("input", { bubbles: true }));
-    }
-    if (yInput) {
-      yInput.value = String(y);
-      yInput.dispatchEvent(new Event("input", { bubbles: true }));
-    }
-    if (marchPurpose != null && Number.isFinite(marchPurpose) && marchPurpose > 0) {
-      const purposeSelect = this.field("march-purpose") as HTMLSelectElement | null;
-      if (purposeSelect) {
-        purposeSelect.value = String(marchPurpose);
-        purposeSelect.dispatchEvent(new Event("change", { bubbles: true }));
-      }
-    }
+    if (xInput) xInput.value = String(x);
+    if (yInput) yInput.value = String(y);
+    const purposeSelect = this.field("march-purpose") as HTMLSelectElement | null;
+    if (purposeSelect) purposeSelect.value = String(marchPurpose ?? PURPOSE_ATTACK);
+    const coordinateEditor = this.militaryPanel.querySelector<HTMLDetailsElement>(".march-coordinate-editor");
+    if (coordinateEditor) coordinateEditor.open = false;
+    this.marchDestination = destination;
+    xInput?.dispatchEvent(new Event("input", { bubbles: true }));
     setMarchTargetFieldHighlight(this.militaryPanel, true);
-    this.status = `出征目标已从大地图设为 (${x}, ${y})`;
+    this.status = "已选定出征目标";
     this.syncMilitaryPanel();
     this.renderHud();
   }
@@ -3577,6 +3590,7 @@ export class MainCityScene implements Scene {
   private applyMarchesSnapshot(marches: MarchSummary[]): void {
     this.reconcileReturnedMarchHeroes(marches);
     this.battleReports?.syncReturnedMarches?.(marches);
+    this.worldMap?.syncBattlefieldMarches?.(marches);
     this.minimapMarches = marches;
     const lastId = this.lastMarch?.march_id;
     const last = lastId != null ? marches.find(m => m.march_id === lastId) : undefined;

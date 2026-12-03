@@ -26,9 +26,9 @@ const ACTION_LABEL_TO_KIND: Record<string, WorldMapTileActionKind> = {
   讨伐掠夺: "march-attack",
   掠夺: "march-loot",
   占领: "march-occupy",
+  侦察: "march-scout",
   采集寻宝: "open-world-gather",
   放弃野地: "open-world-panel",
-  派遣驻军: "march-occupy",
   进入主城: "enter-home",
 };
 
@@ -55,6 +55,8 @@ const PRIMARY_PRIORITY: WorldMapTileActionKind[] = [
   "march-loot",
   "enter-home",
   "open-world-gather",
+  "open-world-panel",
+  "march-scout",
 ];
 
 function kindForLabel(label: string): WorldMapTileActionKind | null {
@@ -102,7 +104,7 @@ export function buildWorldMapTileActionSpecs(
     secondary.push(specForKind(kind, "secondary"));
   };
 
-  if (primaryKind.startsWith("march-") && primaryKind !== "march-scout") {
+  if (!opts?.ownCity && primaryKind.startsWith("march-") && primaryKind !== "march-scout") {
     addSecondary("march-scout");
   }
   for (const kind of kinds) addSecondary(kind);

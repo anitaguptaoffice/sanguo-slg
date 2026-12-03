@@ -2,6 +2,7 @@
  * APP_URL, DATABASE_URL, and optional PSQL_PATH, CHROMIUM_PATH, SCREENSHOT_DIR.
  * Set COURTYARD_ONLY=1 to verify hall and building progress, unlocks and outer-city navigation.
  * Set CIVIC_ONLY=1 to verify the hall's civic controls after founding a city.
+ * Set MAP_ONLY=1 to verify map scouting and march tracking.
  * Set FORMATION_ONLY=1 to verify commander, mixed troops, timing and dispatch.
  * Set RECRUIT_ONLY=1 to verify the barracks roster and training queue.
  * Set WALL_ONLY=1 to verify defense construction and wounded troop recovery.
@@ -1025,6 +1026,111 @@ async function verifyMovement(direction, start, end) {
   await shot(name);
 }
 
+function trackedMarch(id) {
+  return action("world-map-track-march").and(page.locator(`[data-march-id="${id}"]`));
+}
+
+function trackingPanel() {
+  return page.locator('[data-center-panel="march"][data-map-tracking]');
+}
+
+async function trackMarch(id) {
+  const marker = trackedMarch(id);
+  await marker.waitFor();
+  const box = await marker.boundingBox();
+  assert(box);
+  // Canvas markers keep moving between animation frames, so use the sampled hit area.
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  const panel = trackingPanel();
+  await panel.locator(`[data-role="march-info-card"][data-march-id="${id}"]`).waitFor();
+  assert(await role("world-map-layer").isVisible());
+  return panel;
+}
+
+async function selectMapTile(x, y) {
+  await field("jump-x").fill(String(x));
+  await field("jump-y").fill(String(y));
+  await action("world-map-jump").click();
+  const canvas = role("world-map-canvas");
+  const box = await canvas.boundingBox();
+  await canvas.click({ position: { x: box.width / 2, y: box.height / 2 } });
+  await role("world-map-detail").filter({ hasText: "普通野地" }).waitFor();
+}
+
+async function verifyScouting(x, y, player, hero) {
+  const tx = x + 1;
+  const monarch = sql("SELECT hero_id FROM player_hero WHERE server_id=1 AND player_id=:'player' AND is_monarch", { player });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openMap();
+  await selectMapTile(tx, y);
+  const detail = role("world-map-detail");
+  const sheet = await detail.boundingBox();
+  assert(sheet && sheet.width >= 365 && sheet.y >= 400 && sheet.height <= 445, JSON.stringify(sheet));
+  assert.match(await role("map-tile-owner").innerText(), /平地.*无主/s);
+  assert.equal(await role("map-scout-status").innerText(), "尚未侦察");
+  await shot("map-tile-unscouted-mobile");
+
+  for (const [commander, amount, recall] of [[monarch, 1, true], [hero, 10, false]]) {
+    await detail.locator('[data-march-purpose="2"]').click();
+    assert.equal(await field("march-purpose").inputValue(), "2");
+    await field("march-hero").selectOption(commander);
+    await field("march-unit").selectOption("7");
+    await field("march-count").fill(String(amount));
+    await action("march").click();
+    const id = await until("new scout march", () => sql(`
+      SELECT m.march_id FROM march_order m JOIN field_army a USING(server_id,army_id)
+      WHERE m.server_id=1 AND a.owner_player_id=:'player' AND :'commander'=ANY(a.hero_ids)
+        AND m.to_x=:'tx' AND m.to_y=:'y' AND m.purpose=2 AND m.status=1`, { player, commander, tx, y }));
+    await openMap();
+    const panel = await trackMarch(id);
+    await role("map-tracking-time").filter({ hasText: /^出征 · \d+:\d{2}$/ }).waitFor();
+    assert(await panel.getByRole("progressbar").isVisible());
+    if (recall) {
+      await panel.locator('[data-action="march-info-recall"]').click();
+      await role("map-tracking-feedback").filter({ hasText: /已召回/ }).waitFor();
+      await role("map-tracking-time").filter({ hasText: "已归队" }).waitFor();
+      assert.equal(sql("SELECT status FROM march_order WHERE server_id=1 AND march_id=:'id'", { id }), "4");
+      assert.equal(sql("SELECT count(*) FROM scout_report WHERE server_id=1 AND player_id=:'player'", { player }), "0");
+      await panel.locator('[data-action="march-info-view-dest"]').click();
+      await detail.filter({ hasText: "普通野地" }).waitFor();
+    } else {
+      await shot("map-tracking-mobile");
+      await panel.locator('[data-action="march-info-view-dest"]').click();
+      await role("map-scout-status").filter({ hasText: "侦察进行中" }).waitFor();
+      await role("world-map-scout").filter({ hasText: /2 级情报.*守军 40 人/s }).waitFor({ timeout: 50000 });
+      await shot("map-tile-scouted-mobile");
+      await until("scout returns to its origin", () => sql(
+        `SELECT m.march_id FROM march_order m JOIN player_hero h ON h.server_id=m.server_id AND h.hero_id=:'commander'
+         WHERE m.server_id=1 AND m.march_id=:'id' AND m.status=4 AND h.status=1`, { id, commander }), 45000);
+      assert.equal(sql("SELECT tier FROM scout_report WHERE server_id=1 AND player_id=:'player' AND x=:'tx' AND y=:'y'", { player, tx, y }), "2");
+      step("scouting was recalled once and then produced a report at the exact tile", { id, tile: [tx, y] });
+    }
+  }
+  await page.setViewportSize({ width: 1600, height: 900 });
+  await role("world-map-scout").waitFor();
+  await shot("map-tile-scouted-desktop");
+  await action("world-map-close").click();
+}
+
+async function verifyMapIntel(player, x, y) {
+  await verifyCourtyardUpgrade(player);
+  await verifyCourtyardGrowth(player);
+  const hero = await recruit(player);
+  // Reserve the scouting batch cost only in the disposable browser database.
+  sql("UPDATE player_wallet SET food=food+1000 WHERE server_id=1 AND player_id=:'player'", { player });
+  await openBarracksRecruit();
+  const scouts = role("recruit-unit-cards").locator('[data-unit="7"]');
+  await scouts.click();
+  await field("recruit-count").fill("11");
+  await action("recruit").click();
+  const queue = await recruitReceipt(player, 7, 11);
+  await role("military-recruit-queue-list").locator(`[data-queue-id="${queue}"] progress`).waitFor();
+  shiftActiveRecruit(player, queue, 86400);
+  await until("scouts visibly credited", async () => (await scouts.innerText()).includes("城内 11"));
+  await page.locator('[data-center-panel="military"] .product-panel-close').click();
+  await verifyScouting(x, y, player, hero);
+}
+
 async function openReport(id) {
   await toolbar("toggle-reports");
   const row = role("report-list").locator('li[data-report-id="' + id + '"]');
@@ -1063,6 +1169,8 @@ try {
     assert.equal(await role("outer-hall-limit").innerText(), "田地等级上限 3 级");
     await action("toggle-city-scene").click();
     await action("open-courtyard-hall").waitFor();
+  } else if (process.env.MAP_ONLY === "1") {
+    await verifyMapIntel(player, x, y);
   } else if (process.env.FORMATION_ONLY === "1") {
     await verifyMarchFormation(player, x, y);
   } else if (recruitOnly) {

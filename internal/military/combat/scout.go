@@ -3,9 +3,11 @@ package combat
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"time"
 
 	"github.com/anitaguptaoffice/sanguo-slg/internal/military/march"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -58,6 +60,25 @@ func ListScoutReports(ctx context.Context, pool *pgxpool.Pool, serverID int32, p
 		out = append(out, r)
 	}
 	return out, rows.Err()
+}
+
+func LatestScoutReport(ctx context.Context, pool *pgxpool.Pool, serverID int32, playerID int64, x, y int) (*ScoutReport, error) {
+	if pool == nil {
+		return nil, nil
+	}
+	var r ScoutReport
+	var detail string
+	err := pool.QueryRow(ctx, `SELECT tier,detail::text,created_at FROM scout_report
+		WHERE server_id=$1 AND player_id=$2 AND x=$3 AND y=$4 ORDER BY report_id DESC LIMIT 1`,
+		serverID, playerID, x, y).Scan(&r.Tier, &detail, &r.CreatedAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	r.Detail = []byte(detail)
+	return &r, nil
 }
 
 func scoutDetail(tier int16, g *Garrison, scouts int) []byte {

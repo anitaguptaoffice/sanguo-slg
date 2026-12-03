@@ -1163,3 +1163,44 @@
   .battle-report-back { white-space: nowrap; }
   .battle-result-header { padding: 10px; }
 }
+
+#layout-frame:has(.world-map-scene:not(.hidden)) [data-center-panel="march"][data-map-tracking]:not(.hidden) {
+  position: absolute; z-index: 41; inset: 66px 14px auto auto !important;
+  transform: none !important; width: min(370px, 95%) !important; max-width: none !important;
+  max-height: calc(100% - 106px) !important; overflow: auto; overscroll-behavior: contain;
+}
+#layout-frame [data-center-panel="march"][data-map-tracking] > :is(.product-panel-subhint,fieldset,
+  [data-action="refresh-marches"],[data-role="march-list-status"],[data-role="march-scroll"],
+  [data-role="march-intel-coord-sync-empty-hint"],[data-role="march-submit-intel-handoff-line"]) { display: none !important; }
+#layout-frame [data-center-panel="march"][data-map-tracking] .march-info-card {
+  background: var(--panel-white,#faf5e8); margin: 0; border: 0; outline: 0; padding: 12px;
+}
+#layout-frame [data-center-panel="march"][data-map-tracking] .march-info-card-primary { font-weight: 700; }
+#layout-frame [data-center-panel="march"][data-map-tracking] .march-info-card h4,
+#layout-frame [data-center-panel="march"][data-map-tracking] .march-info-card:has(.march-tracking-meter:not([hidden])) .march-intel-phase-eta-strip,
+#layout-frame [data-center-panel="march"][data-map-tracking] .march-info-card [data-action="march-info-card-open-military"],
+#layout-frame [data-center-panel="march"][data-map-tracking] .march-info-card-actions button:disabled { display: none; }
+#layout-frame [data-center-panel="march"][data-map-tracking] .march-info-card :is(p,h4) { color: #234537 !important; }
+#layout-frame [data-center-panel="march"][data-map-tracking] .march-info-card-actions button { min-height: 40px; margin: 0; }
+@media (max-width: 740px) {
+  #layout-frame:has(.world-map-scene:not(.hidden)) [data-center-panel="march"][data-map-tracking]:not(.hidden) {
+    inset: auto 7px max(9px, env(safe-area-inset-bottom)) !important;
+    width: auto !important; max-height: 53% !important;
+  }
+}
+
+.march-tracking-feedback { margin: 6px 0; font-size: 13px; }
+.march-tracking-feedback:empty { display: none; }
+.march-tracking-meter {
+  display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: center; gap: 4px 10px;
+  background: #e1e7d8; color: #234537; border-radius: 6px; padding: 9px 10px; margin: 7px 0;
+  font-variant-numeric: tabular-nums;
+}
+.march-tracking-meter[hidden] { display: none; }
+.march-tracking-meter progress {
+  grid-column: 1 / -1; width: 100%; height: 7px; border: 0; appearance: none;
+  overflow: hidden; border-radius: 5px; background: #cbd6c8; accent-color: #316354;
+}
+.march-tracking-meter progress::-webkit-progress-bar { background: #cbd6c8; }
+.march-tracking-meter progress::-webkit-progress-value { background: #316354; }
+.march-tracking-meter progress::-moz-progress-bar { background: #316354; }

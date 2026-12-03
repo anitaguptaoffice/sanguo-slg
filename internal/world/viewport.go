@@ -28,6 +28,8 @@ type MarchLine struct {
 	ReturnFinishAt      *time.Time
 	ReturnStartProgress *float64
 	OwnerID             int64
+	OriginCityID        int64
+	Purpose             int16
 }
 
 // ViewStore is implemented by PGStore; it keeps the viewport queries out of
@@ -61,7 +63,11 @@ func (svc *Service) TileDetail(ctx context.Context, sid int32, x, y int) (*TileV
 	if x < 0 || y < 0 || x >= MapSize || y >= MapSize {
 		return nil, nil
 	}
-	tiles, _, err := svc.Viewport(ctx, sid, x, y, 0, 0)
+	store, ok := svc.Store.(ViewStore)
+	if !ok {
+		return nil, ErrViewportUnavailable
+	}
+	tiles, err := store.Viewport(ctx, sid, x, y, x, y)
 	if err != nil || len(tiles) == 0 {
 		return nil, err
 	}
