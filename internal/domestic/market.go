@@ -67,6 +67,7 @@ type MarketOfferView struct {
 	Distance       int32
 	DeliverSeconds int64
 	Own            bool
+	RangeHours     int32
 }
 
 type MarketDeliveryView struct {
@@ -76,6 +77,7 @@ type MarketDeliveryView struct {
 	Amount       int64
 	GoldTotal    int64
 	DeliverAt    time.Time
+	StartedAt    *time.Time
 }
 
 type MarketSnapshot struct {
@@ -114,7 +116,20 @@ func MarketBuyCost(amount, priceMilli int64) int64 {
 	if amount <= 0 || priceMilli <= 0 || amount > math.MaxInt64/priceMilli {
 		return math.MaxInt64
 	}
-	return (amount*priceMilli + 999) / 1000
+	total := amount * priceMilli
+	gold := total / 1000
+	if total%1000 != 0 {
+		gold++
+	}
+	return gold
+}
+
+func MarketOfferPriceRange(priceMilli int64) (int64, int64) {
+	return priceMilli * 79 / 100, (priceMilli*121 + 99) / 100
+}
+
+func MarketTransactionLimit(level int32) int64 {
+	return int64(level) * 100000
 }
 
 func MarketSellGain(amount, priceMilli int64) int64 {
@@ -268,14 +283,14 @@ func (m *Market) Snapshot(ctx context.Context, serverID int32, playerID, cityID 
 		MarketLevel:      city.Level,
 		ListingCapacity:  city.Level,
 		CaravanCapacity:  city.Level,
-		MaxListingAmount: int64(city.Level) * 100000,
+		MaxListingAmount: MarketTransactionLimit(city.Level),
 		PricesMilli:      MarketBasePricesMilli,
 	}
 	if out.Wallet, out.Gold, err = m.wallet(ctx, tx, serverID, playerID, false); err != nil {
 		return MarketSnapshot{}, err
 	}
 	rows, err := tx.Query(ctx, `SELECT o.offer_id,o.seller_city_id,p.display_name,o.resource_type,o.amount,
-		o.price_milli,o.gold_total,c.x,c.y
+		o.price_milli,o.gold_total,o.range_hours,c.x,c.y
 		FROM market_offer o
 		JOIN player_city c ON c.server_id=o.server_id AND c.city_id=o.seller_city_id
 		JOIN player p ON p.server_id=o.server_id AND p.player_id=o.seller_player_id
@@ -290,7 +305,7 @@ func (m *Market) Snapshot(ctx context.Context, serverID int32, playerID, cityID 
 		var v MarketOfferView
 		var x, y int32
 		if err := rows.Scan(&v.OfferID, &v.SellerCityID, &v.SellerName, &v.ResourceType,
-			&v.Amount, &v.PriceMilli, &v.GoldTotal, &x, &y); err != nil {
+			&v.Amount, &v.PriceMilli, &v.GoldTotal, &v.RangeHours, &x, &y); err != nil {
 			rows.Close()
 			return MarketSnapshot{}, err
 		}
@@ -303,7 +318,7 @@ func (m *Market) Snapshot(ctx context.Context, serverID int32, playerID, cityID 
 	}
 	rows.Close()
 	rows, err = tx.Query(ctx, `SELECT o.offer_id,o.seller_city_id,p.display_name,o.resource_type,o.amount,
-		o.price_milli,o.gold_total,c.x,c.y
+		o.price_milli,o.gold_total,o.range_hours
 		FROM market_offer o
 		JOIN player_city c ON c.server_id=o.server_id AND c.city_id=o.seller_city_id
 		JOIN player p ON p.server_id=o.server_id AND p.player_id=o.seller_player_id
@@ -314,9 +329,8 @@ func (m *Market) Snapshot(ctx context.Context, serverID int32, playerID, cityID 
 	}
 	for rows.Next() {
 		var v MarketOfferView
-		var x, y int32
 		if err := rows.Scan(&v.OfferID, &v.SellerCityID, &v.SellerName, &v.ResourceType,
-			&v.Amount, &v.PriceMilli, &v.GoldTotal, &x, &y); err != nil {
+			&v.Amount, &v.PriceMilli, &v.GoldTotal, &v.RangeHours); err != nil {
 			rows.Close()
 			return MarketSnapshot{}, err
 		}
@@ -327,7 +341,7 @@ func (m *Market) Snapshot(ctx context.Context, serverID int32, playerID, cityID 
 		return MarketSnapshot{}, err
 	}
 	rows.Close()
-	rows, err = tx.Query(ctx, `SELECT offer_id,seller_city_id,resource_type,amount,gold_total,deliver_at
+	rows, err = tx.Query(ctx, `SELECT offer_id,seller_city_id,resource_type,amount,gold_total,deliver_at,delivery_started_at
 		FROM market_offer WHERE server_id=$1 AND buyer_player_id=$2 AND status=1 ORDER BY deliver_at,offer_id`,
 		serverID, playerID)
 	if err != nil {
@@ -335,7 +349,7 @@ func (m *Market) Snapshot(ctx context.Context, serverID int32, playerID, cityID 
 	}
 	for rows.Next() {
 		var v MarketDeliveryView
-		if err := rows.Scan(&v.OfferID, &v.SellerCityID, &v.ResourceType, &v.Amount, &v.GoldTotal, &v.DeliverAt); err != nil {
+		if err := rows.Scan(&v.OfferID, &v.SellerCityID, &v.ResourceType, &v.Amount, &v.GoldTotal, &v.DeliverAt, &v.StartedAt); err != nil {
 			rows.Close()
 			return MarketSnapshot{}, err
 		}
@@ -389,12 +403,12 @@ func (m *Market) merchant(ctx context.Context, serverID int32, playerID, cityID 
 	var goldDelta int64
 	if buy {
 		goldDelta = MarketBuyCost(amount, price)
-		if goldDelta < 1 || goldDelta > int64(city.Level)*100000 {
+		if goldDelta < 1 || goldDelta > MarketTransactionLimit(city.Level) {
 			return MerchantResult{}, ErrMarketAmount
 		}
 	} else {
 		goldDelta = MarketSellGain(amount, price)
-		if goldDelta < 1 || goldDelta > int64(city.Level)*100000 {
+		if goldDelta < 1 || goldDelta > MarketTransactionLimit(city.Level) {
 			return MerchantResult{}, ErrMarketAmount
 		}
 	}
@@ -441,8 +455,8 @@ func (m *Market) CreateOffer(ctx context.Context, serverID int32, playerID, city
 	if amount <= 0 || priceMilli <= 0 || hours < 1 || hours > marketMaxRangeHrs {
 		return OfferResult{}, ErrMarketAmount
 	}
-	base := MarketBasePricesMilli[resourceType]
-	if priceMilli < base*79/100 || priceMilli > (base*121+99)/100 {
+	minimum, maximum := MarketOfferPriceRange(MarketBasePricesMilli[resourceType])
+	if priceMilli < minimum || priceMilli > maximum {
 		return OfferResult{}, ErrMarketPrice
 	}
 	tx, err := m.Pool.Begin(ctx)
@@ -460,7 +474,7 @@ func (m *Market) CreateOffer(ctx context.Context, serverID int32, playerID, city
 	if city.Level < 1 {
 		return OfferResult{}, ErrMarketLevel
 	}
-	if amount > int64(city.Level)*100000 {
+	if amount > MarketTransactionLimit(city.Level) {
 		return OfferResult{}, ErrMarketAmount
 	}
 	wallet, gold, err := m.wallet(ctx, tx, serverID, playerID, true)
@@ -498,7 +512,7 @@ func (m *Market) CreateOffer(ctx context.Context, serverID int32, playerID, city
 	}
 	return OfferResult{
 		Offer: MarketOfferView{OfferID: id, SellerCityID: cityID, SellerName: city.Name,
-			ResourceType: resourceType, Amount: amount, PriceMilli: priceMilli, GoldTotal: goldTotal, Own: true},
+			ResourceType: resourceType, Amount: amount, PriceMilli: priceMilli, GoldTotal: goldTotal, Own: true, RangeHours: hours},
 		Gold: gold, Wallet: wallet,
 	}, nil
 }
@@ -616,8 +630,8 @@ func (m *Market) BuyOffer(ctx context.Context, serverID int32, playerID, cityID,
 		serverID, playerID, gold); err != nil {
 		return BuyOfferResult{}, err
 	}
-	tag, err := tx.Exec(ctx, `UPDATE market_offer SET status=1,buyer_player_id=$3,buyer_city_id=$4,deliver_at=$5
-		WHERE server_id=$1 AND offer_id=$2 AND status=0`, serverID, offerID, playerID, cityID, deliverAt)
+	tag, err := tx.Exec(ctx, `UPDATE market_offer SET status=1,buyer_player_id=$3,buyer_city_id=$4,deliver_at=$5,delivery_started_at=$6
+		WHERE server_id=$1 AND offer_id=$2 AND status=0`, serverID, offerID, playerID, cityID, deliverAt, now)
 	if err != nil {
 		return BuyOfferResult{}, err
 	}

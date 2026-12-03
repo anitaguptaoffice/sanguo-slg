@@ -278,7 +278,7 @@ import {
 } from "@/net/hudFormat";
 import { MainCityDomesticSlotStrip } from "@/ui/MainCityDomesticSlotStrip";
 import { MainCitySlotUpgradeOverlay } from "@/ui/MainCitySlotUpgradeOverlay";
-import { MainCityBuildingPanel, type CityOfficeRow, type TechnicRow, type WallDefenseRow } from "@/ui/MainCityBuildingPanel";
+import { MainCityBuildingPanel, type CityOfficeRow, type MarketView, type StorehouseView, type TechnicRow, type WallDefenseRow } from "@/ui/MainCityBuildingPanel";
 import { MainCityCityOfficePanel, type CityCivicView } from "@/ui/MainCityCityOfficePanel";
 import {
   CITY_CHIEF_HALL_SLOT_KEY,
@@ -370,6 +370,8 @@ export class MainCityScene implements Scene {
   private slotUpgradeOverlay!: MainCitySlotUpgradeOverlay;
   private domesticSlotStrip!: MainCityDomesticSlotStrip;
   private buildingPanel!: MainCityBuildingPanel;
+  private marketOperation: object | null = null;
+  private storehouseOperation: object | null = null;
   private citySceneMode: CitySceneMode = "inner";
   private cityOfficePanel!: MainCityCityOfficePanel;
   private civicRevision = 0;
@@ -1115,6 +1117,8 @@ export class MainCityScene implements Scene {
       },
     );
     this.buildingPanel.attach();
+    this.buildingPanel.onRefreshMarket = () => void this.refreshMarket();
+    this.buildingPanel.onRefreshStorehouse = () => void this.refreshStorehouse();
     this.buildingPanel.getRoot().addEventListener("click", (event) => {
       if (!(event.target instanceof Element) || !event.target.closest('[data-action="open-barracks-recruit"]')) return;
       this.buildingPanel.close();
@@ -1215,6 +1219,7 @@ export class MainCityScene implements Scene {
     this.minimapEtaTickAccum += dt;
     if (this.minimapEtaTickAccum >= MINIMAP_ETA_TICK_S) {
       this.minimapEtaTickAccum = 0;
+      if (this.buildingPanel?.updateMarketDeliveries?.()) void this.refreshMarket(false);
       if (marchNeedsPoll(this.minimapMarches)) {
         this.marchClockMs = Date.now();
         this.syncMinimapCollapsedMarchStatus();
@@ -1249,6 +1254,7 @@ export class MainCityScene implements Scene {
   }
 
   leave(): void {
+    this.marketOperation = this.storehouseOperation = null;
     this.sceneActive = false;
     this.returnToServers = null;
     this.marchSnapshotGeneration++;
@@ -2890,72 +2896,106 @@ export class MainCityScene implements Scene {
     }
   }
 
-  private async refreshMarket(): Promise<void> {
+  private applyPlayerBalances(wallet?: ResourceWallet, gold?: number): void {
+    if (!this.session) return;
+    this.cityStateFetch.clear();
+    this.session.wallet = mergeCityResourceWallet(this.session.wallet, wallet);
+    if (typeof gold === "number") this.session.wallet.gold = gold;
+    this.renderHud();
+  }
+
+  private async refreshMarket(showLoading = true): Promise<void> {
     const session = this.session;
-    if (!session?.cityId) return;
+    if (!session?.cityId || this.marketOperation) return;
+    const actor = captureActor(this.gateway, () => this.session);
+    const panel = this.buildingPanel;
+    const operation = {};
+    this.marketOperation = operation;
+    const current = () => actor() && this.marketOperation === operation && this.buildingPanel === panel;
+    panel.setMarketFeedback(true, showLoading ? "正在读取市场…" : "正在核对商队到达结果…");
     try {
-      const res = (await this.gateway.getMarket(session.cityId)) as Record<string, unknown>;
-      if (this.session !== session) return;
-      this.buildingPanel.setMarket(res);
-    } catch (error) {
-      this.status = formatPanelGatewayErrorFromUnknown("build", error);
-      this.renderHud();
+      const res = (await this.gateway.getMarket(session.cityId)) as MarketView;
+      if (!current()) return;
+      this.applyPlayerBalances(res.wallet, res.gold);
+      const receipt = panel.setMarket(res);
+      panel.setMarketFeedback(false, receipt);
+    } catch {
+      if (current()) panel.setMarketFeedback(false, "市场数据读取失败，请刷新。", true);
+    } finally {
+      if (this.marketOperation === operation) this.marketOperation = null;
     }
   }
 
-  private async refreshStorehouse(): Promise<void> {
+  private async refreshStorehouse(showLoading = true): Promise<void> {
     const session = this.session;
-    if (!session?.cityId) return;
+    if (!session?.cityId || this.storehouseOperation) return;
+    const actor = captureActor(this.gateway, () => this.session);
+    const panel = this.buildingPanel;
+    const operation = {};
+    this.storehouseOperation = operation;
+    const current = () => actor() && this.storehouseOperation === operation && this.buildingPanel === panel;
+    if (showLoading) panel.setStorehouseFeedback("正在读取仓库…");
     try {
-      const res = (await this.gateway.getStorehouse(session.cityId)) as { storehouse?: Record<string, unknown> };
-      if (this.session !== session) return;
-      this.buildingPanel.setStorehouse(res.storehouse ?? null);
-    } catch (error) {
-      this.status = formatPanelGatewayErrorFromUnknown("build", error);
-      this.renderHud();
+      const res = (await this.gateway.getStorehouse(session.cityId)) as { storehouse?: StorehouseView };
+      if (!current()) return;
+      panel.setStorehouse(res.storehouse ?? null);
+      panel.setStorehouseFeedback("");
+    } catch {
+      if (current()) panel.setStorehouseFeedback("仓库数据读取失败，请刷新。", true);
+    } finally {
+      if (this.storehouseOperation === operation) this.storehouseOperation = null;
     }
   }
 
   private async marketAction(action: string, resourceType: number, amount: number, priceMilli: number, hours: number, offerId: number): Promise<void> {
     const session = this.session;
-    if (!session?.cityId) return;
+    if (!session?.cityId || this.marketOperation) return;
+    const commands: Readonly<Record<string, () => Promise<unknown>>> = {
+      "buy-merchant": () => this.gateway.buyFromMerchant(session.cityId, resourceType, amount),
+      "sell-merchant": () => this.gateway.sellToMerchant(session.cityId, resourceType, amount),
+      "create-offer": () => this.gateway.createMarketOffer(session.cityId, resourceType, amount, priceMilli, hours),
+      "cancel-offer": () => this.gateway.cancelMarketOffer(session.cityId, offerId),
+      "buy-offer": () => this.gateway.buyMarketOffer(session.cityId, offerId),
+    };
+    const command = commands[action];
+    if (!command) return;
+    const actor = captureActor(this.gateway, () => this.session);
+    const panel = this.buildingPanel;
+    const operation = {};
+    this.marketOperation = operation;
+    const current = () => actor() && this.marketOperation === operation && this.buildingPanel === panel;
+    panel.setMarketFeedback(true, "正在处理交易…");
+    let receipt = "";
     try {
-      if (action === "buy-merchant") {
-        const res = (await this.gateway.buyFromMerchant(session.cityId, resourceType, amount)) as {
-          gold?: number; gold_paid?: number; wallet?: ResourceWallet;
-        };
-        if (res.wallet) session.wallet = mergeCityResourceWallet(session.wallet, res.wallet);
-        this.status = `买入 ${amount} 资源，支付 ${res.gold_paid ?? 0} 金`;
-      } else if (action === "sell-merchant") {
-        const res = (await this.gateway.sellToMerchant(session.cityId, resourceType, amount)) as {
-          gold?: number; gold_gained?: number; wallet?: ResourceWallet;
-        };
-        if (res.wallet) session.wallet = mergeCityResourceWallet(session.wallet, res.wallet);
-        this.status = `卖出 ${amount} 资源，获得 ${res.gold_gained ?? 0} 金`;
-      } else if (action === "create-offer") {
-        const res = (await this.gateway.createMarketOffer(session.cityId, resourceType, amount, priceMilli, hours)) as {
-          wallet?: ResourceWallet;
-        };
-        if (res.wallet) session.wallet = mergeCityResourceWallet(session.wallet, res.wallet);
-        this.status = `已发布 ${amount} 资源挂单`;
-      } else if (action === "cancel-offer") {
-        const res = (await this.gateway.cancelMarketOffer(session.cityId, offerId)) as { wallet?: ResourceWallet };
-        if (res.wallet) session.wallet = mergeCityResourceWallet(session.wallet, res.wallet);
-        this.status = "挂单已取消，资源已返还";
-      } else if (action === "buy-offer") {
-        const res = (await this.gateway.buyMarketOffer(session.cityId, offerId)) as {
-          wallet?: ResourceWallet; deliver_at_ms?: number;
-        };
-        if (res.wallet) session.wallet = mergeCityResourceWallet(session.wallet, res.wallet);
-        const eta = res.deliver_at_ms ? new Date(res.deliver_at_ms).toLocaleTimeString() : "稍后";
-        this.status = `商队已出发，预计 ${eta} 到达`;
-      }
-      await this.refreshState();
-      await this.refreshMarket();
-      this.renderHud();
+      const result = await command() as {
+        gold?: number; gold_paid?: number; gold_gained?: number; wallet?: ResourceWallet; deliver_at_ms?: number;
+      };
+      if (!current()) return;
+      const resource = ["粮食", "木材", "石料", "铁锭"][resourceType] ?? "资源";
+      const messages: Readonly<Record<string, string>> = {
+        "buy-merchant": `已买入 ${amount} ${resource}，支付 ${result.gold_paid ?? 0} 金`,
+        "sell-merchant": `已卖出 ${amount} ${resource}，获得 ${result.gold_gained ?? 0} 金`,
+        "create-offer": `已发布 ${amount} ${resource}挂单`,
+        "cancel-offer": "挂单已撤下，资源已返还",
+        "buy-offer": "商队已出发，可在商队页查看进度",
+      };
+      receipt = messages[action];
+      this.applyPlayerBalances(result.wallet, result.gold);
+      panel.updateMarketBalance(result.wallet, result.gold);
+      const fresh = (await this.gateway.getMarket(session.cityId)) as MarketView;
+      if (!current()) return;
+      this.applyPlayerBalances(fresh.wallet, fresh.gold);
+      panel.setMarket(fresh);
+      panel.setMarketFeedback(false, receipt);
     } catch (error) {
-      this.status = formatPanelGatewayErrorFromUnknown("build", error);
-      this.renderHud();
+      if (!current()) return;
+      const errorText = error instanceof Error ? error.message : "";
+      const message = errorText === "insufficient gold or resource" ? "黄金或库存不足，请重新核对报价。" :
+        errorText === "market capacity exhausted" ? "挂单或商队名额已满。" :
+        errorText === "market not built" ? "建成市场后才可交易。" : "交易未确认，请刷新后核对。";
+      panel.setMarketFeedback(false, receipt ? `${receipt}，列表待刷新` : message, true);
+    } finally {
+      if (this.marketOperation === operation) this.marketOperation = null;
     }
   }
 
@@ -3405,6 +3445,7 @@ export class MainCityScene implements Scene {
 
   private applyCityStatePoll(state: CityStateSnapshot): void {
     this.applyCityStateFromFetch(state);
+    if (this.buildingPanel?.needsStorehouseRefresh?.()) void this.refreshStorehouse(false);
   }
 
   /** CLIENT-181：队列完成 → 顶栏资源脉冲 + 产出/仓库扫读次行刷新。 */

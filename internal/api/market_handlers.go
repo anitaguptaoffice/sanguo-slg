@@ -28,7 +28,7 @@ func marketOfferProto(v domestic.MarketOfferView) *domesticv1.MarketOfferView {
 	return &domesticv1.MarketOfferView{
 		OfferId: v.OfferID, SellerCityId: v.SellerCityID, SellerName: v.SellerName,
 		ResourceType: v.ResourceType, Amount: v.Amount, PriceMilli: v.PriceMilli,
-		GoldTotal: v.GoldTotal, Distance: v.Distance, DeliverSeconds: v.DeliverSeconds, Own: v.Own,
+		GoldTotal: v.GoldTotal, Distance: v.Distance, DeliverSeconds: v.DeliverSeconds, Own: v.Own, RangeHours: v.RangeHours,
 	}
 }
 
@@ -51,7 +51,7 @@ func (s *Server) handleGetStorehouse(ctx context.Context, pkt *commonv1.ClientPa
 	}
 	data, err := marshal(&domesticv1.GetStorehouseResponse{Storehouse: &domesticv1.StorehouseView{
 		Level: view.Level, CapacityBonus: view.CapacityBonus, ProtectionPercent: view.ProtectionPercent,
-		ProtectedAmount: walletProto(view.Protected), Wallet: walletProto(view.Wallet),
+		ProtectedAmount: walletProto(view.Protected), Wallet: walletProto(view.Wallet), CapacityPerResource: view.CapacityPerResource,
 	}})
 	if err != nil {
 		return nil, err
@@ -79,7 +79,13 @@ func (s *Server) handleGetMarket(ctx context.Context, pkt *commonv1.ClientPacket
 	out := &domesticv1.GetMarketResponse{
 		MarketLevel: view.MarketLevel, ListingCapacity: view.ListingCapacity, CaravanCapacity: view.CaravanCapacity,
 		MaxListingAmount: view.MaxListingAmount, Gold: view.Gold, Wallet: walletProto(view.Wallet),
-		ResourcePricesMilli: view.PricesMilli[:],
+		ResourcePricesMilli: view.PricesMilli[:], MerchantGoldLimit: domestic.MarketTransactionLimit(view.MarketLevel),
+	}
+	for resource, price := range view.PricesMilli {
+		minimum, maximum := domestic.MarketOfferPriceRange(price)
+		out.ResourceQuotes = append(out.ResourceQuotes, &domesticv1.MarketResourceQuote{
+			ResourceType: int32(resource), MerchantPriceMilli: price, MinOfferPriceMilli: minimum, MaxOfferPriceMilli: maximum,
+		})
 	}
 	for _, offer := range view.Offers {
 		out.Offers = append(out.Offers, marketOfferProto(offer))
@@ -88,10 +94,14 @@ func (s *Server) handleGetMarket(ctx context.Context, pkt *commonv1.ClientPacket
 		out.OwnOffers = append(out.OwnOffers, marketOfferProto(offer))
 	}
 	for _, d := range view.Deliveries {
-		out.Deliveries = append(out.Deliveries, &domesticv1.MarketDeliveryView{
+		delivery := &domesticv1.MarketDeliveryView{
 			OfferId: d.OfferID, SellerCityId: d.SellerCityID, ResourceType: d.ResourceType,
 			Amount: d.Amount, GoldTotal: d.GoldTotal, DeliverAtMs: d.DeliverAt.UnixMilli(),
-		})
+		}
+		if d.StartedAt != nil {
+			delivery.StartedAtMs = d.StartedAt.UnixMilli()
+		}
+		out.Deliveries = append(out.Deliveries, delivery)
 	}
 	data, err := marshal(out)
 	if err != nil {

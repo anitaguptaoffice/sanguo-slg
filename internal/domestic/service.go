@@ -239,10 +239,7 @@ func settleProductionWithBonus(c *CityState, cat map[int32]BuildingSpec, now tim
 		return
 	}
 	mh := mainHallLvl(c)
-	cap := int64(whCapBase) + whCapPerLvl*int64(mh) + StorehouseCapacityBonus(StorehouseLevel(c))
-	if pct := TechnicBonus(c, "storage_pct"); pct > 0 {
-		cap = cap * (100 + pct) / 100
-	}
+	cap := productionStorageCapacity(c)
 	earned := hourlyProduction(c, cat, mh, fieldBonus)
 	elapsed, denominator := big.NewInt(int64(el)), big.NewInt(int64(time.Hour))
 	wallet := []*int64{&c.Wallet.Food, &c.Wallet.Wood, &c.Wallet.Stone, &c.Wallet.Iron}

@@ -13,13 +13,14 @@ message StorehouseView {
   int32 protection_percent = 3;
   sanguo.common.v1.ResourceWallet protected_amount = 4;
   sanguo.common.v1.ResourceWallet wallet = 5;
+  int64 capacity_per_resource = 6;
 }
 
 // route: domestic.v1.GetStorehouse
 message GetStorehouseRequest { int64 city_id = 1; }
 message GetStorehouseResponse { StorehouseView storehouse = 1; }
 
-// 同服玩家挂单。price_milli 表示每单位资源的千金币价格（1000 = 1 金币）。
+// Price is expressed in thousandths of one gold per unit.
 message MarketOfferView {
   int64 offer_id = 1;
   int64 seller_city_id = 2;
@@ -31,6 +32,7 @@ message MarketOfferView {
   int32 distance = 8;
   int64 deliver_seconds = 9;
   bool own = 10;
+  int32 range_hours = 11;
 }
 
 message MarketDeliveryView {
@@ -40,6 +42,14 @@ message MarketDeliveryView {
   int64 amount = 4;
   int64 gold_total = 5;
   int64 deliver_at_ms = 6;
+  int64 started_at_ms = 7;
+}
+
+message MarketResourceQuote {
+  int32 resource_type = 1;
+  int64 merchant_price_milli = 2;
+  int64 min_offer_price_milli = 3;
+  int64 max_offer_price_milli = 4;
 }
 
 // route: domestic.v1.GetMarket
@@ -55,6 +65,8 @@ message GetMarketResponse {
   sanguo.common.v1.ResourceWallet wallet = 8;
   int64 max_listing_amount = 9;
   repeated int64 resource_prices_milli = 10;
+  repeated MarketResourceQuote resource_quotes = 11;
+  int64 merchant_gold_limit = 12;
 }
 
 // route: domestic.v1.BuyFromMerchant

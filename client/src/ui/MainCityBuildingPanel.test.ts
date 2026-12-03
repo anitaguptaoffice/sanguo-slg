@@ -97,7 +97,7 @@ describe("MainCityBuildingPanel market and storehouse", () => {
     player: { display_name: "君主", level: 1 },
   };
 
-  it("renders offers and dispatches merchant, offer and buy actions", () => {
+  it("quotes exact merchant rounding, validates listing prices and tracks deliveries", () => {
     const mount = document.createElement("div");
     const calls: unknown[][] = [];
     const panel = new MainCityBuildingPanel(
@@ -111,28 +111,60 @@ describe("MainCityBuildingPanel market and storehouse", () => {
     );
     panel.attach();
     panel.selectSlot("market");
+    const now = Date.now();
     panel.setMarket({
       market_level: 3,
       listing_capacity: 3,
       caravan_capacity: 3,
       max_listing_amount: 300000,
       gold: 500,
+      resource_quotes: [
+        { resource_type: 0, merchant_price_milli: 100, min_offer_price_milli: 79, max_offer_price_milli: 121 },
+        { resource_type: 2, merchant_price_milli: 200, min_offer_price_milli: 158, max_offer_price_milli: 242 },
+      ],
       offers: [{ offer_id: 9, seller_name: "邻居", resource_type: 1, amount: 200,
         price_milli: 100, gold_total: 20, distance: 4, deliver_seconds: 67 }],
       own_offers: [{ offer_id: 10, resource_type: 0, amount: 50, gold_total: 5 }],
       deliveries: [{ offer_id: 11, resource_type: 2, amount: 10, gold_total: 2,
-        deliver_at_ms: Date.now() + 60_000 }],
+        started_at_ms: now, deliver_at_ms: now + 60_000 }],
     });
     const root = mount.querySelector<HTMLElement>('[data-role="market"]')!;
-    expect(root.querySelector('[data-role="market-status"]')?.textContent).toContain("Lv3");
+    const data = (role: string) => root.querySelector<HTMLElement>(`[data-role="${role}"]`)!;
+    const click = (action: string) => root.querySelector<HTMLButtonElement>(`[data-action="${action}"]`)!.click();
+    const tab = (tab: string) => mount.querySelector<HTMLButtonElement>(`[data-market-tab="${tab}"]`)!.click();
+    expect(data("market-status").textContent).toBe("黄金 500");
     expect(root.textContent).toContain("邻居");
-    expect(root.textContent).toContain("商队运输");
-    (root.querySelector('[data-action="buy-merchant"]') as HTMLButtonElement).click();
-    (root.querySelector('[data-action="buy-offer"]') as HTMLButtonElement).click();
-    (root.querySelector('[data-action="cancel-offer"]') as HTMLButtonElement).click();
-    expect(calls.map((c) => c[0])).toEqual(["buy-merchant", "buy-offer", "cancel-offer"]);
-    expect(calls[1][5]).toBe(9);
-    expect(calls[2][5]).toBe(10);
+    const amount = root.querySelector<HTMLInputElement>('[data-field="market-amount"]')!;
+    amount.value = "11";
+    amount.dispatchEvent(new Event("input", { bubbles: true }));
+    expect(data("merchant-total").textContent).toBe("2 金");
+    click("buy-merchant");
+    root.querySelector<HTMLButtonElement>('[data-merchant-mode="sell"]')!.click();
+    expect(data("merchant-total").textContent).toBe("1 金");
+    click("sell-merchant");
+    tab("offers"); click("buy-offer");
+    tab("own"); click("cancel-offer");
+    const resource = root.querySelector<HTMLSelectElement>('[data-field="offer-resource"]')!;
+    resource.value = "2";
+    resource.dispatchEvent(new Event("change", { bubbles: true }));
+    const price = root.querySelector<HTMLInputElement>('[data-field="offer-price"]')!;
+    expect(price.value).toBe("0.2");
+    price.value = "0.3";
+    price.dispatchEvent(new Event("input", { bubbles: true }));
+    expect(data("offer-problem").textContent).toBe("单价超出允许范围");
+    click("create-offer");
+    price.value = "0.201";
+    price.dispatchEvent(new Event("input", { bubbles: true }));
+    expect(data("offer-proceeds").textContent).toBe("21 金");
+    click("create-offer");
+    expect(calls.map(c => c[0])).toEqual(["buy-merchant", "sell-merchant", "buy-offer", "cancel-offer", "create-offer"]);
+    expect(calls[2][5]).toBe(9);
+    expect(calls[3][5]).toBe(10);
+    expect(calls[4].slice(1, 4)).toEqual([2, 100, 201]);
+    tab("deliveries");
+    expect(panel.updateMarketDeliveries(now + 30_000)).toBe(false);
+    expect(data("market-deliveries").querySelector("progress")?.value).toBe(50);
+    expect(panel.updateMarketDeliveries(now + 60_000)).toBe(true);
     panel.detach();
   });
 
@@ -143,13 +175,17 @@ describe("MainCityBuildingPanel market and storehouse", () => {
     panel.selectSlot("warehouse");
     panel.setStorehouse({
       level: 4, capacity_bonus: 100000, protection_percent: 16,
+      capacity_per_resource: 225000, wallet: { food: 10000, wood: 5000, stone: 2500, iron: 1250 },
       protected_amount: { food: 1600, wood: 800, stone: 400, iron: 200 },
     });
     const status = mount.querySelector('[data-role="storehouse-status"]')?.textContent ?? "";
-    expect(status).toContain("Lv4");
-    expect(status).toContain("100000");
+    expect(status).toContain("仓库 4 级");
     expect(status).toContain("16%");
-    expect(status).toContain("粮1600");
+    expect(mount.querySelector('[data-role="storehouse-capacity"]')?.textContent).toContain("225,000");
+    const food = mount.querySelector('[data-stock-resource="food"]')!;
+    expect(food.textContent).toContain("受保护 1,600");
+    expect(food.textContent).toContain("未保护 8,400");
+    expect(food.querySelector("progress")?.value).toBe(1600);
     panel.detach();
   });
 });

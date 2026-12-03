@@ -2,6 +2,7 @@
  * APP_URL, DATABASE_URL, and optional PSQL_PATH, CHROMIUM_PATH, SCREENSHOT_DIR.
  * Set COURTYARD_ONLY=1 to verify hall and building progress, unlocks and outer-city navigation.
  * Set CIVIC_ONLY=1 to verify the hall's civic controls after founding a city.
+ * Set MARKET_ONLY=1 to verify trading, delivery and warehouse protection.
  * Set OUTER_ONLY=1 to verify the resource plots and their construction progress.
  * Only the new player's recruit clock is advanced. The march runs on the game clock.
  */
@@ -405,6 +406,139 @@ async function verifyCityCivic(player) {
   step("civic meters and decrees update immediately and survive login", { population, cap, tax: 28, work: 20, levyGain, goldAfterPacify, moraleAfterPacify });
 }
 
+async function verifyMarket(player, x, y) {
+  const directory = page.getByRole("navigation", { name: "内城建筑" });
+  const panel = page.locator(".building-panel:visible");
+  const queue = page.locator('[data-center-panel="queue"]:visible');
+  const tab = name => panel.locator('[data-market-tab="' + name + '"]');
+  const wallet = () => sql("SELECT food,wood,stone,gold FROM player_wallet WHERE server_id=1 AND player_id=:'player'", { player }).split("|").map(Number);
+  const refreshNotice = text => role("market-feedback").filter({ hasText: text }).waitFor();
+  const openSlot = async slot => {
+    if (!await directory.isVisible()) await action("toggle-city-directory").click();
+    await directory.locator('[data-slot-key="' + slot + '"]').click();
+  };
+  const finishBuild = async slot => {
+    await action("confirm-upgrade").click();
+    await role("build-preview").filter({ hasText: "升级进行中" }).waitFor();
+    await panel.locator(".product-panel-close").click();
+    await openSlot(slot);
+    await queue.locator(`#queue-build-row-${slot} [data-action="speedup-build"]:enabled`).click();
+    await queue.locator(".product-panel-close").click();
+    await until("completed building " + slot, () => sql(`SELECT b.level FROM city_building b JOIN player_city c USING(server_id,city_id)
+      WHERE b.server_id=1 AND c.player_id=:'player' AND b.slot_key=:'slot'`, { player, slot }) === (slot === "hall" ? "4" : "1"));
+  };
+  giveBuildSpeedups(player, 3);
+  await page.setViewportSize({ width: 1600, height: 900 });
+  await openSpeedupBag();
+  await openSlot("hall");
+  await finishBuild("hall");
+  for (const slot of ["market", "warehouse"]) {
+    await openSlot(slot);
+    await finishBuild(slot);
+  }
+  await openSlot("market");
+  await role("market-listing-count").filter({ hasText: "挂单 0 / 1" }).waitFor();
+  await role("merchant-unit-price").filter({ hasText: "0.1 金" }).waitFor();
+  const bounds = await panel.boundingBox();
+  assert(bounds.x >= 0 && bounds.x + bounds.width <= 1600);
+  assert.equal(await role("merchant-total").evaluate(el => getComputedStyle(el.parentElement).gridColumn), "1 / -1");
+  await field("market-amount").fill("11");
+  assert.equal(await role("merchant-total").innerText(), "2 金");
+  assert(await action("buy-merchant").isDisabled());
+  assert.match(await role("merchant-problem").innerText(), /还差 2 金/);
+  await page.screenshot({ path: path.join(out, "market-desktop.png"), animations: "disabled" });
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await panel.locator('[data-merchant-mode="sell"]').click();
+  assert.equal(await role("merchant-total").innerText(), "1 金");
+  await field("market-resource").selectOption("1");
+  await field("market-amount").fill("1000");
+  const [, woodBefore] = wallet();
+  await action("sell-merchant").click();
+  await refreshNotice("获得 100 金");
+  assert.equal(await role("market-status").innerText(), "黄金 100");
+  assert(wallet()[1] <= woodBefore - 998);
+  await panel.locator('[data-merchant-mode="buy"]').click();
+  await field("market-resource").selectOption("0");
+  await field("market-amount").fill("11");
+  const before = wallet();
+  await action("buy-merchant").click();
+  await refreshNotice("支付 2 金");
+  assert.equal(wallet()[3], before[3] - 2);
+  assert(wallet()[0] >= before[0] + 11);
+  await page.screenshot({ path: path.join(out, "market-receipt-mobile.png"), animations: "disabled" });
+
+  await tab("own").click();
+  await field("offer-resource").selectOption("2");
+  await field("offer-amount").fill("51");
+  await field("offer-price").fill("0.4");
+  assert(await action("create-offer").isDisabled());
+  await field("offer-price").fill("0.2");
+  assert.equal(await role("offer-proceeds").innerText(), "11 金");
+  const stoneBefore = wallet()[2];
+  await action("create-offer").click();
+  await refreshNotice("已发布 51 石料挂单");
+  assert.equal(wallet()[2], stoneBefore - 51);
+  assert.equal(await role("market-listing-capacity").evaluate(el => el.value), 1);
+  await action("cancel-offer").click();
+  await refreshNotice("资源已返还");
+  assert.equal(wallet()[2], stoneBefore);
+  assert.equal(await role("market-listing-capacity").evaluate(el => el.value), 0);
+
+  const peer = Number(player) + 1000000;
+  const peerCity = Number(player) + 2000000;
+  const peerOffer = sql(`WITH a AS (
+       INSERT INTO account(login_name,password_hash) VALUES (:'peerLogin','fixture') RETURNING account_id)
+       INSERT INTO player(server_id,player_id,account_id,display_name) SELECT 1,:'peer',account_id,'邻城行商' FROM a;
+       INSERT INTO player_city(server_id,city_id,player_id,name,x,y) VALUES (1,:'peerCity',:'peer','邻城行商',:'x',:'y');
+       INSERT INTO player_wallet(server_id,player_id,food,wood,stone,iron,gold) VALUES (1,:'peer',0,0,0,0,0);
+       INSERT INTO market_offer(server_id,seller_player_id,seller_city_id,resource_type,amount,price_milli,gold_total,range_hours)
+         VALUES (1,:'peer',:'peerCity',0,200,100,20,1) RETURNING offer_id;`, { peer, peerCity, peerLogin: "market_peer_" + player, x: x + 8, y });
+  await tab("offers").click();
+  await action("refresh-market").click();
+  await role("market-offers").getByText(/邻城行商/).waitFor();
+  await role("market-offers").locator(`[data-action="buy-offer"][data-offer-id="${peerOffer}"]`).click();
+  await refreshNotice("商队已出发");
+  const [id, start, finish] = sql(`SELECT offer_id, floor(extract(epoch FROM delivery_started_at)*1000)::bigint,
+    floor(extract(epoch FROM deliver_at)*1000)::bigint FROM market_offer
+    WHERE server_id=1 AND buyer_player_id=:'player' AND seller_player_id=:'peer' AND status=1`, { player, peer }).split("|").map(Number);
+  assert(String(id) === peerOffer && finish > start);
+  await page.clock.setFixedTime(start + Math.floor((finish - start) / 2));
+  await chooseServer();
+  await action("login-existing").click();
+  await openSlot("market");
+  await tab("deliveries").click();
+  const delivery = role("market-deliveries").locator("[data-delivery-id]");
+  await delivery.waitFor();
+  assert.equal(await delivery.locator("progress").evaluate(el => el.value), 50);
+  await page.screenshot({ path: path.join(out, "market-delivery-mobile.png"), animations: "disabled" });
+
+  const foodBefore = wallet()[0];
+  assert.equal(sql(`UPDATE market_offer SET deliver_at=now()-interval '1 second'
+    WHERE server_id=1 AND offer_id=:'id' AND buyer_player_id=:'player' AND status=1 RETURNING offer_id`, { id, player }), String(id));
+  await page.clock.setFixedTime(finish + 1000);
+  await refreshNotice("商队货物已入库");
+  assert(await delivery.isHidden());
+  assert(wallet()[0] >= foodBefore + 200);
+  assert.equal(sql("SELECT gold FROM player_wallet WHERE server_id=1 AND player_id=:'peer'", { peer }), "20");
+  await panel.locator(".product-panel-close").click();
+  await openSlot("warehouse");
+  const warehouseTabs = role("warehouse-view-switch");
+  const warehouseStockTab = warehouseTabs.locator('[data-warehouse-tab="stock"]');
+  assert.equal(await warehouseStockTab.getAttribute("aria-pressed"), "true");
+  const stockTabBounds = await warehouseStockTab.boundingBox();
+  assert(stockTabBounds.width > (await warehouseTabs.boundingBox()).width * 0.45);
+  assert(await role("build-level").isHidden());
+  await role("storehouse-status").filter({ hasText: "仓库 1 级" }).waitFor();
+  const foodCard = role("storehouse-resources").locator('[data-stock-resource="food"]');
+  await foodCard.waitFor();
+  const [protectedFood, stock] = await foodCard.locator("progress").evaluate(el => [el.value, el.max]);
+  assert.equal(protectedFood, Math.floor(stock * 0.04));
+  assert.match(await role("storehouse-capacity").innerText(), /160,000/);
+  await page.screenshot({ path: path.join(out, "warehouse-mobile.png"), animations: "disabled" });
+  step("market quotes, withdrawals, delivered trade and protected inventory verified", { paid: 2, received: 200, deliveryProgress: 50, protectedFood });
+}
+
 async function verifyOuterCity(player) {
   const directory = page.getByRole("navigation", { name: "外城资源田" });
   const plot = slot => directory.locator('[data-slot-key="' + slot + '"]');
@@ -606,6 +740,10 @@ try {
     assert.equal(await role("outer-hall-limit").innerText(), "田地等级上限 3 级");
     await action("toggle-city-scene").click();
     await action("open-courtyard-hall").waitFor();
+  } else if (process.env.MARKET_ONLY === "1") {
+    await verifyCourtyardUpgrade(player);
+    await verifyCourtyardGrowth(player);
+    await verifyMarket(player, x, y);
   } else if (process.env.OUTER_ONLY === "1") {
     await verifyOuterCity(player);
   } else {
