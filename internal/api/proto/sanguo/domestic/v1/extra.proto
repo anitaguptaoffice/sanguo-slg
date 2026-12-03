@@ -53,6 +53,20 @@ message CurrentRecruitQueue {
   repeated CurrentRecruitRule rules = 4;
 }
 
+message MarchUnitSpeed {
+  int32 unit_cfg_id = 1;
+  int32 speed = 2;
+}
+
+message MarchPlanning {
+  // One-way travel seconds = ceil(grid distance * numerator / effective speed).
+  int32 travel_seconds_numerator = 1;
+  repeated MarchUnitSpeed units = 2;
+  int64 base_command_capacity = 3;
+  int32 troops_per_command = 4;
+  int32 hero_force_cost = 5;
+}
+
 message GetCityStateResponse {
   sanguo.common.v1.ResourceWallet wallet = 1;
   repeated sanguo.common.v1.CityBuilding buildings = 2;
@@ -61,4 +75,5 @@ message GetCityStateResponse {
   // Absent: unknown/unavailable. Present empty: authoritative zero ready troops.
   CityGarrisonSnapshot garrison = 4;
   CurrentRecruitQueue recruit_queue = 5;
+  MarchPlanning march_planning = 6;
 }

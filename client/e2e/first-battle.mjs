@@ -2,6 +2,7 @@
  * APP_URL, DATABASE_URL, and optional PSQL_PATH, CHROMIUM_PATH, SCREENSHOT_DIR.
  * Set COURTYARD_ONLY=1 to verify hall and building progress, unlocks and outer-city navigation.
  * Set CIVIC_ONLY=1 to verify the hall's civic controls after founding a city.
+ * Set FORMATION_ONLY=1 to verify commander, mixed troops, timing and dispatch.
  * Set RECRUIT_ONLY=1 to verify the barracks roster and training queue.
  * Set WALL_ONLY=1 to verify defense construction and wounded troop recovery.
  * Set ACADEMY_ONLY=1 to verify the technology catalog and research queue.
@@ -127,13 +128,12 @@ async function inspectFirstCityPanels() {
   await shot("quests");
   await journal.locator(".product-panel-close").click();
 
-  await page.getByRole("navigation", { name: "内城建筑" }).locator('[data-slot-key="academy"]').click();
-  const technics = role("technic-select");
-  await until("the academy catalog", async () => (await technics.locator("option").count()) === 28);
-  assert.equal(await technics.locator("option:disabled").count(), 0);
-  const first = await role("technic-detail").innerText();
-  await technics.selectOption({ index: 1 });
-  assert.notEqual(await role("technic-detail").innerText(), first);
+  await action("open-courtyard-academy").click();
+  const technics = role("technic-list").locator("button");
+  await until("the academy catalog", async () => (await technics.count()) === 28);
+  const first = await role("technic-name").innerText();
+  await technics.filter({ hasText: "医术" }).click();
+  assert.notEqual(await role("technic-name").innerText(), first);
   assert(await action("research-technic").isDisabled());
   await shot("academy");
   await page.locator(".building-panel:visible .product-panel-close").click();
@@ -911,6 +911,76 @@ async function recruit(player) {
   return hero;
 }
 
+async function verifyMarchFormation(player, x, y) {
+  await verifyCourtyardUpgrade(player);
+  await verifyCourtyardGrowth(player);
+  const hero = await recruit(player);
+  // Reserve the cavalry training cost only for this disposable browser fixture.
+  sql("UPDATE player_wallet SET food=food+500 WHERE server_id=1 AND player_id=:'player'", { player });
+  await openBarracksRecruit();
+  const cavalry = role("recruit-unit-cards").locator('[data-unit="12"]');
+  await cavalry.click();
+  await field("recruit-count").fill("2");
+  await action("recruit").click();
+  const queue = await recruitReceipt(player, 12, 2);
+  await role("military-recruit-queue-list").locator(`[data-queue-id="${queue}"] progress`).waitFor();
+  shiftActiveRecruit(player, queue, 86400);
+  await until("cavalry visibly credited", async () => (await cavalry.innerText()).includes("城内 2"));
+  await page.locator('[data-center-panel="military"] .product-panel-close').click();
+  await openMap();
+  await field("jump-x").fill(String(x + 1));
+  await field("jump-y").fill(String(y));
+  await action("world-map-jump").click();
+  const canvas = role("world-map-canvas");
+  const box = await canvas.boundingBox();
+  await canvas.click({ position: { x: box.width / 2, y: box.height / 2 } });
+  const detail = role("world-map-detail");
+  await detail.filter({ hasText: "普通野地" }).waitFor();
+  await detail.locator('[data-action="world-map-march"][data-march-purpose="4"]').click();
+  assert.equal(await field("to-x").inputValue(), String(x + 1));
+  assert.equal(await field("to-y").inputValue(), String(y));
+  await field("march-hero").selectOption(hero);
+  await field("march-unit").selectOption("12");
+  await field("march-count").fill("2");
+  await role("march-travel-time").filter({ hasText: "0:43" }).waitFor();
+  const cap = Number((await role("march-capacity").innerText()).replace(/\D/g, ""));
+  assert(cap > troopCount);
+  const monarch = sql("SELECT hero_id FROM player_hero WHERE server_id=1 AND player_id=:'player' AND is_monarch", { player });
+  const attack = await role("march-attack-bonus").innerText();
+  await field("march-hero").selectOption(monarch);
+  await role("march-commander-compare").filter({ hasText: /领兵.*攻击.*防御/ }).waitFor();
+  assert.notEqual(await role("march-attack-bonus").innerText(), attack);
+  await field("march-hero").selectOption(hero);
+  await action("march-add-unit").click();
+  assert.equal(await field("march-extra-unit").inputValue(), "1");
+  await field("march-extra-count").fill(String(cap));
+  assert.equal(await role("march-command-meter").getAttribute("data-short"), "true");
+  assert(await action("march").isDisabled());
+  await action("march-max").last().click();
+  assert.equal(await field("march-extra-count").inputValue(), String(troopCount));
+  assert.equal(await role("march-travel-time").innerText(), "1:12");
+  assert.match(await role("march-speed").innerText(), /50.*步兵/);
+  assert.deepEqual(await role("march-command-meter").evaluate(el => [el.max, el.value]), [cap, troopCount + 2]);
+  await shot("formation-desktop");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await role("march-destination-name").scrollIntoViewIfNeeded();
+  await shot("formation-mobile");
+  await action("march").scrollIntoViewIfNeeded();
+  await shot("formation-route-mobile");
+  await action("march").click();
+  const result = await until("persisted mixed formation", () => sql(`
+    SELECT m.march_id,extract(epoch FROM (m.arrive_at-m.depart_at))::int,
+      string_agg(t.unit_cfg_id::text || ':' || t.count::text, ',' ORDER BY t.unit_cfg_id)
+    FROM march_order m JOIN field_army a USING(server_id,army_id)
+    JOIN army_troop t USING(server_id,army_id)
+    WHERE m.server_id=1 AND a.owner_player_id=:'player' AND :'hero'=ANY(a.hero_ids) AND m.status=1
+    GROUP BY m.march_id,m.arrive_at,m.depart_at`, { player, hero }));
+  const [march, seconds, troops] = result.split("|");
+  assert.equal(seconds, "72");
+  assert.equal(troops, "1:140,12:2");
+  step("formation preview matches the persisted mixed army and travel time", { march, seconds, troops, cap });
+}
+
 // Observe the actual draw calls. Record only timer labels drawn on the world
 // canvas; reading the model here would also pass when the marker never renders.
 async function observeCanvas() {
@@ -993,6 +1063,8 @@ try {
     assert.equal(await role("outer-hall-limit").innerText(), "田地等级上限 3 级");
     await action("toggle-city-scene").click();
     await action("open-courtyard-hall").waitFor();
+  } else if (process.env.FORMATION_ONLY === "1") {
+    await verifyMarchFormation(player, x, y);
   } else if (recruitOnly) {
     await verifyCourtyardUpgrade(player);
     await verifyCourtyardGrowth(player);
@@ -1012,6 +1084,8 @@ try {
   } else if (process.env.OUTER_ONLY === "1") {
     await verifyOuterCity(player);
   } else {
+    await verifyCourtyardUpgrade(player);
+    await verifyCourtyardGrowth(player);
     await inspectFirstCityPanels();
     const hero = await recruit(player);
     await observeCanvas();

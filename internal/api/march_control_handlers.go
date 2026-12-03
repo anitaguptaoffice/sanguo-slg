@@ -171,15 +171,7 @@ func (s *Server) marchLimitViolation(ctx context.Context, pc PlayerContext, city
 	for _, stack := range troops {
 		total += int64(stack.Count)
 	}
-	command := detail.Hero.Command
-	if command <= 0 {
-		command = detail.ExpectedStats.Command
-	}
-	if command <= 0 {
-		if template, ok := s.heroSvc.Catalog[detail.Hero.TemplateCfgID]; ok {
-			command = template.Base.Command
-		}
-	}
+	command := s.fieldHeroStats(detail.Hero, detail.ExpectedStats).Command
 	if city != nil {
 		command += int32(domestic.TechnicBonus(city, "command_add"))
 	}

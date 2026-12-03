@@ -29,7 +29,7 @@ func TestGarrisonWireCompatibility(t *testing.T) {
 	}
 	old := file.Messages().ByName("GetCityStateResponse")
 	current := (&GetCityStateResponse{}).ProtoReflect().Descriptor()
-	if old.Fields().Len() != 3 || current.Fields().Len() != 5 {
+	if old.Fields().Len() != 3 || current.Fields().Len() != 6 || current.Fields().ByNumber(6).Name() != "march_planning" {
 		t.Fatal("response shape drift")
 	}
 	for i := 0; i < 3; i++ {

@@ -97,24 +97,8 @@ func (s *Server) WirePreparedMarch(ctx context.Context, profile freshsource.Prof
 		if err != nil {
 			return combat.HeroCombatStats{}, err
 		}
-		force, intel := detail.Hero.Force, detail.Hero.Intel
-		if force <= 0 {
-			force = detail.ExpectedStats.Force
-		}
-		if intel <= 0 {
-			intel = detail.ExpectedStats.Intel
-		}
-		if force <= 0 || intel <= 0 {
-			if template, ok := s.heroSvc.Catalog[detail.Hero.TemplateCfgID]; ok {
-				if force <= 0 {
-					force = template.Base.Force
-				}
-				if intel <= 0 {
-					intel = template.Base.Intel
-				}
-			}
-		}
-		return combat.HeroCombatStats{Name: detail.TemplateName, Level: detail.Hero.Level, Force: force, Intel: intel}, nil
+		stats := s.fieldHeroStats(detail.Hero, detail.ExpectedStats)
+		return combat.HeroCombatStats{Name: detail.TemplateName, Level: detail.Hero.Level, Force: stats.Force, Intel: stats.Intel}, nil
 	}
 	if err = resolver.EnableDurableArrival(pool.BeginTx, transition); err != nil {
 		return err

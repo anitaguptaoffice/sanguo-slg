@@ -3,10 +3,12 @@ package api
 import (
 	"context"
 	"errors"
+	"math"
 
 	apicommon "github.com/anitaguptaoffice/sanguo-slg/internal/account/pb/sanguo/common/v1"
 	herov1 "github.com/anitaguptaoffice/sanguo-slg/internal/api/pb/sanguo/hero/v1"
 	"github.com/anitaguptaoffice/sanguo-slg/internal/hero"
+	"github.com/anitaguptaoffice/sanguo-slg/internal/military/battle"
 	commonv1 "github.com/anitaguptaoffice/sanguo-slg/internal/platform/gateway/pb/sanguo/common/v1"
 )
 
@@ -36,7 +38,9 @@ func (s *Server) handleListPlayerHeroes(ctx context.Context, pkt *commonv1.Clien
 	for _, h := range res.Heroes {
 		out = append(out, &herov1.PlayerHeroSummary{
 			HeroId: h.HeroID, TemplateCfgId: h.TemplateCfgID, Level: h.Level, Loyalty: int32(h.Loyalty),
-			IsMonarch: h.HeroID == monarch,
+			Status: int32(h.Status), IsMonarch: h.HeroID == monarch,
+			TemplateName: s.heroRosterName(h),
+			Attributes:   s.heroAttributes(h, hero.BaseStats{}),
 		})
 	}
 	data, err := marshal(&herov1.ListPlayerHeroesResponse{Heroes: out, TotalCount: int32(res.Total)})
@@ -44,6 +48,47 @@ func (s *Server) handleListPlayerHeroes(ctx context.Context, pkt *commonv1.Clien
 		return nil, err
 	}
 	return okResp(pkt.GetTraceId(), data), nil
+}
+
+func (s *Server) heroRosterName(h *hero.Hero) string {
+	if h.TemplateCfgID == hero.TemplateCfgIDHotelRandom && h.DisplayName != "" {
+		return h.DisplayName
+	}
+	if template, ok := s.heroSvc.Catalog[h.TemplateCfgID]; ok {
+		return template.Name
+	}
+	return h.DisplayName
+}
+
+func (s *Server) fieldHeroStats(h *hero.Hero, expected hero.BaseStats) hero.BaseStats {
+	base := s.heroSvc.Catalog[h.TemplateCfgID].Base
+	stat := func(current, fallback, template int32) int32 {
+		if current > 0 {
+			return current
+		}
+		if fallback > 0 {
+			return fallback
+		}
+		return template
+	}
+	return hero.BaseStats{
+		Force:   stat(h.Force, expected.Force, base.Force),
+		Intel:   stat(h.Intel, expected.Intel, base.Intel),
+		Command: stat(h.Command, expected.Command, base.Command),
+	}
+}
+
+func (s *Server) heroAttributes(h *hero.Hero, expected hero.BaseStats) *herov1.HeroAttributes {
+	stats := s.fieldHeroStats(h, expected)
+	atk, def := battle.HeroMultipliers(int(h.Level), stats.Force, stats.Intel)
+	return &herov1.HeroAttributes{
+		Force: h.Force, Intel: h.Intel, Politics: h.Politics, Command: h.Command,
+		FieldBonuses: &herov1.HeroFieldBonuses{
+			Command:    stats.Command,
+			AttackBps:  int64(math.Round((atk - 1) * 10000)),
+			DefenseBps: int64(math.Round((def - 1) * 10000)),
+		},
+	}
 }
 
 func (s *Server) handleGetHeroDetail(ctx context.Context, pkt *commonv1.ClientPacket) (*commonv1.ServerPacket, error) {
@@ -75,9 +120,7 @@ func (s *Server) handleGetHeroDetail(ctx context.Context, pkt *commonv1.ClientPa
 		LoyaltyMin: detail.LoyaltyMin, LoyaltyMax: detail.LoyaltyMax,
 		Exp: h.Exp, ExpTowardNext: detail.ExpTowardNext, UpgradeExpRequired: detail.UpgradeExpRequired,
 		MarchForce: detail.MarchForce, MarchForceMax: detail.MarchForceMax,
-		Attributes: &herov1.HeroAttributes{
-			Force: h.Force, Intel: h.Intel, Politics: h.Politics, Command: h.Command,
-		},
+		Attributes: s.heroAttributes(h, detail.ExpectedStats),
 	})
 	if err != nil {
 		return nil, err
@@ -193,9 +236,7 @@ func (s *Server) handleUpgradeHero(ctx context.Context, pkt *commonv1.ClientPack
 	data, err := marshal(&herov1.UpgradeHeroResponse{
 		HeroId: h.HeroID, Level: h.Level, Exp: h.Exp, PreviousLevel: res.PreviousLevel,
 		ExpTowardNext: detail.ExpTowardNext, UpgradeExpRequired: detail.UpgradeExpRequired,
-		Attributes: &herov1.HeroAttributes{
-			Force: h.Force, Intel: h.Intel, Politics: h.Politics, Command: h.Command,
-		},
+		Attributes: s.heroAttributes(h, detail.ExpectedStats),
 	})
 	if err != nil {
 		return nil, err

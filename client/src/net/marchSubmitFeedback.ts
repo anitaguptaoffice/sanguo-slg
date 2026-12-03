@@ -47,5 +47,7 @@ export function syncMarchSubmitButton(
   const btn = formRoot?.querySelector<HTMLButtonElement>('button[data-action="march"]');
   if (!btn) return;
   btn.disabled = marchSubmitButtonDisabled(state, canSubmitForm);
-  btn.textContent = marchSubmitButtonLabel(state);
+  const label = state === "idle" && formRoot?.querySelector('[data-role="march-order"]')
+    ? "确认出征" : marchSubmitButtonLabel(state);
+  if (btn.textContent !== label) btn.textContent = label;
 }

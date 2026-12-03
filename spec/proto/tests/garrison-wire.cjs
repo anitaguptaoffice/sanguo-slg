@@ -58,7 +58,8 @@ assert.deepEqual(shape(next).slice(0, 3), adoptedLegacyShape);
 assert.deepEqual(shape(current).slice(0, 3), adoptedLegacyShape);
 const mirrored = !!current.fields.garrison;
 const queueMirrored = !!current.fields.recruit_queue;
-assert.deepEqual(shape(current), shape(next).slice(0, queueMirrored ? 5 : mirrored ? 4 : 3),
+const planningMirrored = !!current.fields.march_planning;
+assert.deepEqual(shape(current), shape(next).slice(0, planningMirrored ? 6 : queueMirrored ? 5 : mirrored ? 4 : 3),
   'active adapter must match an adopted wire version');
 const normalize = (type, message) => type.toObject(message, { longs: String });
 const encode = (type, value) => {
@@ -149,3 +150,10 @@ assert.equal(owns(activeQueue, 'recruit_queue'), queueMirrored);
 assert.deepEqual(normalize(current, activeQueue),
   normalize(current, current.decode(queueMirrored ? withQueue : encode(next, both))));
 console.log('PASS current queue: optional message, FIFO rows, bounded prefix, existing fields');
+
+assert.deepEqual(fields(next)[5], ['march_planning', 6, 'MarchPlanning', false]);
+const planning = { travel_seconds_numerator: 3600, units: [{ unit_cfg_id: 1, speed: 50 }],
+  base_command_capacity: '800', troops_per_command: 100, hero_force_cost: 15 };
+const withPlanning = encode(next, { ...both, march_planning: planning });
+assert.deepEqual(normalize(old, old.decode(withPlanning)), expected);
+assert.deepEqual(normalize(current, current.decode(withPlanning)).march_planning, planning);

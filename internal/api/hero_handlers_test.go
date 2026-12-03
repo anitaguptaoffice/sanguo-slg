@@ -67,6 +67,14 @@ func TestHeroGatewayRecruitAndList(t *testing.T) {
 	if detailOut.GetTemplateName() != "刘备" {
 		t.Fatalf("detail name %q", detailOut.GetTemplateName())
 	}
+	row := listOut.GetHeroes()[0]
+	bonuses := detailOut.GetAttributes().GetFieldBonuses()
+	if row.GetTemplateName() != detailOut.GetTemplateName() ||
+		bonuses.GetCommand() != detailOut.GetAttributes().GetCommand() ||
+		bonuses.GetAttackBps() <= 0 || bonuses.GetDefenseBps() <= 0 ||
+		!proto.Equal(bonuses, row.GetAttributes().GetFieldBonuses()) {
+		t.Fatalf("roster field bonuses %v, detail field bonuses %v", row.GetAttributes().GetFieldBonuses(), bonuses)
+	}
 }
 
 func TestHeroGatewayUpgradeHero(t *testing.T) {
@@ -352,6 +360,13 @@ func TestHeroGatewayAddAndClearHeroPoint(t *testing.T) {
 	}
 	if clearOut.GetPotentialRemaining() != 3 || clearOut.GetPoliticsAdd() != 0 {
 		t.Fatalf("clear out rem=%d politics_add=%d", clearOut.GetPotentialRemaining(), clearOut.GetPoliticsAdd())
+	}
+	added := addOut.GetAttributes().GetFieldBonuses()
+	cleared := clearOut.GetAttributes().GetFieldBonuses()
+	if added.GetAttackBps() <= cleared.GetAttackBps() ||
+		added.GetDefenseBps() != cleared.GetDefenseBps() ||
+		added.GetCommand() != cleared.GetCommand() {
+		t.Fatalf("field bonuses after allocation %v, after reset %v", added, cleared)
 	}
 }
 

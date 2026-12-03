@@ -126,7 +126,8 @@ export function syncMarchFormReadonlyStrip(
   if (!strip || !lineEl) return;
 
   strip.classList.add(MARCH_FORM_READONLY_STRIP_CLASS);
-  strip.classList.remove("hidden");
+  const orderOwnsPreview = model.source === "form" && !!militaryRoot?.querySelector('[data-role="march-order"]');
+  strip.classList.toggle("hidden", orderOwnsPreview);
   lineEl.textContent = model.summaryLine;
   strip.dataset.stripSource = model.source;
 

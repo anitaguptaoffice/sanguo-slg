@@ -19,11 +19,27 @@ export function readMarchUnitCfgId(formRoot: ParentNode | null | undefined): num
   return select ? Number(select.value) : MARCH_FORM_INFANTRY_UNIT_CFG_ID;
 }
 
+export type MarchTroopDraft = { unitCfgId: number; countRaw: string };
+export type MarchTroop = { unit_cfg_id: number; count: number };
+
+export function readMarchExtraTroops(formRoot: ParentNode | null | undefined): MarchTroopDraft[] {
+  return Array.from(formRoot?.querySelectorAll<HTMLElement>("[data-march-extra]") ?? [], row => ({
+    unitCfgId: Number(row.querySelector<HTMLSelectElement>('[data-field="march-extra-unit"]')?.value),
+    countRaw: row.querySelector<HTMLInputElement>('[data-field="march-extra-count"]')?.value ?? "",
+  }));
+}
+
+export function parseMarchTroopCount(raw: string): number | null {
+  const count = Number(raw);
+  return Number.isSafeInteger(count) && count > 0 && count <= 2147483647 ? count : null;
+}
+
 export type MarchFormValidationInput = {
   toXRaw: string;
   toYRaw: string;
   marchCountRaw: string;
   unitCfgId?: number;
+  extraTroops?: MarchTroopDraft[];
   cityX?: number;
   cityY?: number;
   cityTroops: CityTroopStack[];
@@ -37,6 +53,7 @@ export type MarchFormValidationOk = {
   toX: number;
   toY: number;
   marchCount: number;
+  troops: MarchTroop[];
   heroId: number;
 };
 
@@ -65,7 +82,7 @@ function parseWorldMapCoord(raw: string, axisLabel: "X" | "Y"): number | string 
   return n;
 }
 
-function availableTroopCount(cityTroops: CityTroopStack[], unitCfgId: number): number {
+export function availableMarchTroops(cityTroops: CityTroopStack[], unitCfgId: number): number {
   const stack = cityTroops.find((t) => t.unit_cfg_id === unitCfgId);
   return stack?.count ?? 0;
 }
@@ -73,33 +90,35 @@ function availableTroopCount(cityTroops: CityTroopStack[], unitCfgId: number): n
 /** 出征表单客户端校验（不发 RPC）。 */
 export function validateMarchForm(input: MarchFormValidationInput): MarchFormValidationResult {
   const errors: string[] = [];
-  const unitCfgId = input.unitCfgId ?? MARCH_FORM_INFANTRY_UNIT_CFG_ID;
-  if (![1,2,3,4,5,6,7,8,9,10,11,12].includes(unitCfgId)) errors.push("请选择有效的出征兵种");
-  const unitName = unitCfgId === 1 ? "步兵" : `${unitLabel(unitCfgId)}兵力`;
-
   const toXParsed = parseWorldMapCoord(input.toXRaw, "X");
   const toYParsed = parseWorldMapCoord(input.toYRaw, "Y");
   if (typeof toXParsed === "string") errors.push(toXParsed);
   if (typeof toYParsed === "string") errors.push(toYParsed);
 
-  const marchTrimmed = input.marchCountRaw.trim();
-  let marchCount = 0;
-  if (marchTrimmed === "") {
-    errors.push(`出征${unitName}不能为空`);
-  } else {
-    const n = Number(marchTrimmed);
-    if (!Number.isFinite(n) || !Number.isInteger(n)) {
-      errors.push(`出征${unitName}须为整数`);
-    } else if (n <= 0) {
-      errors.push(`出征${unitName}须大于 0`);
-    } else {
-      marchCount = n;
-      const available = availableTroopCount(input.cityTroops, unitCfgId);
-      if (n > available) {
-        errors.push(`出征${unitName}不能超过城内可用（当前 ${available}）`);
-      }
+  const draft = [{ unitCfgId: input.unitCfgId ?? MARCH_FORM_INFANTRY_UNIT_CFG_ID,
+    countRaw: input.marchCountRaw }, ...(input.extraTroops ?? [])];
+  const troops: MarchTroop[] = [];
+  const seen = new Set<number>();
+  for (const { unitCfgId, countRaw } of draft) {
+    if (!Number.isInteger(unitCfgId) || unitCfgId < 1 || unitCfgId > 12) {
+      errors.push("请选择有效的出征兵种");
+      continue;
     }
+    const name = unitCfgId === 1 ? "步兵" : `${unitLabel(unitCfgId)}兵力`;
+    if (seen.has(unitCfgId)) errors.push(`${unitLabel(unitCfgId)}已在编队中`);
+    seen.add(unitCfgId);
+    const count = parseMarchTroopCount(countRaw);
+    if (count == null) {
+      const value = Number(countRaw);
+      errors.push(!countRaw.trim() ? `出征${name}不能为空`
+        : value <= 0 ? `出征${name}须大于 0` : `出征${name}须为有效整数`);
+      continue;
+    }
+    const available = availableMarchTroops(input.cityTroops, unitCfgId);
+    if (count > available) errors.push(`出征${name}不能超过城内可用（当前 ${available}）`);
+    troops.push({ unit_cfg_id: unitCfgId, count });
   }
+  const marchCount = troops.reduce((sum, troop) => sum + troop.count, 0);
 
   if (typeof toXParsed === "number" && typeof toYParsed === "number") {
     const { cityX, cityY } = input;
@@ -138,6 +157,7 @@ export function validateMarchForm(input: MarchFormValidationInput): MarchFormVal
     toX: toXParsed as number,
     toY: toYParsed as number,
     marchCount,
+    troops,
     heroId: heroValidated.heroId,
   };
 }

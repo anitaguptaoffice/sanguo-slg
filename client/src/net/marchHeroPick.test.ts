@@ -52,6 +52,7 @@ describe("marchHeroPick", () => {
     const opts = buildMarchHeroSelectOptions([idleHero, marchingHero]);
     expect(opts.find((o) => o.heroId === 10)?.selectable).toBe(true);
     expect(opts.find((o) => o.heroId === 11)?.selectable).toBe(false);
+    expect(opts.find((o) => o.heroId === 10)?.label).not.toContain("#10");
   });
 
   it("syncMarchHeroSelect preselects first idle hero", () => {
@@ -61,6 +62,19 @@ describe("marchHeroPick", () => {
     const select = root.querySelector("select") as HTMLSelectElement;
     expect(select.value).toBe("10");
     expect(select.options.length).toBe(3);
+  });
+
+  it("keeps an explicitly selected commander through a temporary busy roster refresh", () => {
+    const root = document.createElement("div");
+    root.innerHTML = '<select data-field="march-hero"></select>';
+    const select = root.querySelector("select")!;
+    const heroId = marchingHero.hero_id!;
+    syncMarchHeroSelect(root, [idleHero, marchingHero], new Set([heroId]), heroId, true);
+    expect(select.value).toBe(String(heroId));
+    expect(select.selectedOptions[0].disabled).toBe(true);
+    syncMarchHeroSelect(root, [idleHero, { ...marchingHero, status: idleHero.status }], new Set(), heroId, true);
+    expect(select.value).toBe(String(heroId));
+    expect(select.selectedOptions[0].disabled).toBe(false);
   });
 
   it("normalizeMarchHeroGatewayMessage maps server hero errors", () => {
