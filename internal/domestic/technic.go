@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"sync"
 	"time"
+
+	"github.com/jackc/pgx/v5"
 )
 
 //go:embed seed/technic_catalog.json
@@ -41,12 +43,13 @@ type TechnicDef struct {
 
 // ResearchJob is one in-flight academy research (single queue).
 type ResearchJob struct {
-	ID       int64
-	CityID   int64
-	TID      int32
-	Target   int32
-	Status   QueueStatus
-	FinishAt time.Time
+	ID        int64
+	CityID    int64
+	TID       int32
+	Target    int32
+	Status    QueueStatus
+	StartedAt time.Time
+	FinishAt  time.Time
 }
 
 var (
@@ -183,8 +186,18 @@ func TechnicAvailable(c *CityState, def TechnicDef) (bool, string) {
 type ResearchResult struct {
 	TID      int32
 	Target   int32
+	Job      ResearchJob
 	FinishAt time.Time
 	Wallet   Resources
+}
+
+func TechnicResearchDuration(c *CityState, sec int64) time.Duration {
+	duration := time.Duration(sec) * time.Second
+	pct := min(90, TechnicBonus(c, "research_speed_pct")+c.OfficeResearchPct)
+	if pct > 0 {
+		duration = max(time.Second, duration*time.Duration(100-pct)/100)
+	}
+	return duration
 }
 
 // StartTechnicResearch queues the next level of one technic.
@@ -192,7 +205,13 @@ func (h *Hub) StartTechnicResearch(ctx context.Context, cityID int64, tid int32)
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	var res ResearchResult
-	err := h.updateCityLocked(ctx, cityID, func(c *CityState) error {
+	city := h.cities[cityID]
+	if city == nil {
+		return res, ErrCityNotFound
+	}
+	h.applyOffice(ctx, city)
+	now := h.now()
+	start := func(c *CityState, allocate func() (int64, error)) error {
 		def, ok := DefaultTechnicTree()[tid]
 		if !ok {
 			return ErrUnknownTechnic
@@ -208,46 +227,79 @@ func (h *Hub) StartTechnicResearch(ctx context.Context, cityID int64, tid int32)
 		if !c.Wallet.Sub(row.Cost) {
 			return ErrInsufficientRes
 		}
-		dur := time.Duration(row.TimeSec) * time.Second
-		pct := TechnicBonus(c, "research_speed_pct") + c.OfficeResearchPct
-		if pct > 90 {
-			pct = 90
+		id, err := allocate()
+		if err != nil {
+			return err
 		}
-		if pct > 0 {
-			dur = dur * time.Duration(100-pct) / 100
-			if dur < time.Second {
-				dur = time.Second
-			}
-		}
-		c.nextJobID++
-		job := &ResearchJob{ID: c.nextJobID, CityID: cityID, TID: tid, Target: target, Status: QueueActive, FinishAt: h.now().Add(dur)}
+		job := &ResearchJob{ID: id, CityID: cityID, TID: tid, Target: target, Status: QueueActive,
+			StartedAt: now, FinishAt: now.Add(TechnicResearchDuration(c, row.TimeSec))}
 		c.ResearchJob = job
-		res = ResearchResult{TID: tid, Target: target, FinishAt: job.FinishAt, Wallet: c.Wallet}
+		res = ResearchResult{TID: tid, Target: target, Job: *job, FinishAt: job.FinishAt, Wallet: c.Wallet}
 		return nil
-	})
+	}
+	var err error
+	if h.store != nil && city.PlayerID != 0 {
+		binding, bindErr := h.store.bindQueueIdentity(ctx, h.serverID)
+		if bindErr != nil {
+			return res, bindErr
+		}
+		err = h.store.saveCityInTx(ctx, h.serverID, city, h.cat, now, func(work *CityState, tx pgx.Tx) error {
+			var pending bool
+			if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM work_queue
+				WHERE server_id=$1 AND player_id=$2 AND queue_type=$3 AND status IN (0,1))`,
+				h.serverID, work.PlayerID, queueTypeResearch).Scan(&pending); err != nil {
+				return err
+			}
+			if pending {
+				return ErrResearchBusy
+			}
+			work.ResearchJob = nil
+			if err := loadResearchLevels(ctx, tx, h.serverID, work); err != nil {
+				return err
+			}
+			return start(work, func() (int64, error) {
+				return h.store.allocateQueueID(ctx, tx, binding)
+			})
+		}, false, nil)
+	} else {
+		err = h.updateCityLocked(ctx, cityID, func(work *CityState) error {
+			return start(work, func() (int64, error) {
+				work.nextJobID++
+				return work.nextJobID, nil
+			})
+		})
+	}
 	if err != nil {
 		return ResearchResult{}, err
 	}
 	if res.FinishAt.IsZero() {
 		return ResearchResult{}, ErrResearchBusy
 	}
-	h.sched.add(res.FinishAt, func() { h.onResearchDone(cityID, res.TID) })
+	if city.PlayerID != 0 {
+		for id, other := range h.cities {
+			if id != cityID && other.PlayerID == city.PlayerID {
+				job := res.Job
+				other.ResearchJob = &job
+			}
+		}
+	}
+	h.sched.add(res.FinishAt, func() { h.onResearchDone(cityID, res.Job.ID) })
 	return res, nil
 }
 
-func (h *Hub) onResearchDone(cityID int64, tid int32) {
+func (h *Hub) onResearchDone(cityID, jobID int64) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	var target int32
+	var tid, target int32
 	err := h.updateCityLocked(context.Background(), cityID, func(c *CityState) error {
 		job := c.ResearchJob
-		if job == nil || job.TID != tid {
+		if job == nil || job.ID != jobID || job.CityID != cityID {
 			return ErrJobNotFound
 		}
 		if h.now().Before(job.FinishAt) {
 			return ErrInvalidUpgrade
 		}
-		target = job.Target
+		tid, target = job.TID, job.Target
 		if c.Research == nil {
 			c.Research = make(map[int32]int32)
 		}
@@ -257,12 +309,12 @@ func (h *Hub) onResearchDone(cityID int64, tid int32) {
 	})
 	if err != nil {
 		if !errors.Is(err, ErrCityNotFound) && !errors.Is(err, ErrJobNotFound) {
-			h.sched.add(h.now().Add(time.Second), func() { h.onResearchDone(cityID, tid) })
+			h.sched.add(h.now().Add(time.Second), func() { h.onResearchDone(cityID, jobID) })
 		}
 		return
 	}
 	// Player-global sharing: every loaded city of this player sees the level.
-	if city := h.cities[cityID]; city != nil {
+	if city := h.cities[cityID]; city != nil && city.PlayerID != 0 {
 		for id, other := range h.cities {
 			if id == cityID || other.PlayerID != city.PlayerID {
 				continue
@@ -271,7 +323,7 @@ func (h *Hub) onResearchDone(cityID int64, tid int32) {
 				other.Research = make(map[int32]int32)
 			}
 			other.Research[tid] = target
-			if other.ResearchJob != nil && other.ResearchJob.TID == tid {
+			if other.ResearchJob != nil && other.ResearchJob.ID == jobID {
 				other.ResearchJob = nil
 			}
 		}

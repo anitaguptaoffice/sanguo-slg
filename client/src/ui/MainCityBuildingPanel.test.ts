@@ -3,46 +3,59 @@ import { MainCityBuildingPanel } from "@/ui/MainCityBuildingPanel";
 import type { MainCitySession } from "@/net/bootstrapSession";
 
 describe("MainCityBuildingPanel", () => {
-  it("lets the player inspect locked research and updates price, effects, prerequisites and action on selection", () => {
+  it("separates research progress and levels, and makes locked tech inspectable", () => {
     const mount = document.createElement("div");
-    const session = { wallet: { food: 100, wood: 100 }, buildings: [] } as unknown as MainCitySession;
+    const session = { wallet: { food: 100, wood: 100 },
+      buildings: [{ slot_key: "academy", level: 3 }] } as unknown as MainCitySession;
     const started: number[] = [];
     const panel = new MainCityBuildingPanel(mount, { academy: "书院" }, () => session, () => {}, () => "idle",
       undefined, undefined, undefined, id => started.push(id));
     panel.attach();
     panel.selectSlot("academy");
     const rows = [
-      { tid: 1, name: "农术", level: 0, max_level: 10, can_research: false, reason: "需要书院 Lv3", next_cost: { food: 30 }, next_time_sec: 120 },
-      { tid: 2, name: "伐木术", level: 1, max_level: 10, can_research: true, next_cost: { wood: 40 }, next_time_sec: 90 },
-      { tid: 13, name: "医术", level: 0, max_level: 10, can_research: false, reason: "前置科技未满足", next_cost: { food: 50 } },
+      { tid: 1, name: "农术", category: "domestic", level: 0, max_level: 10, academy_level: 4, can_research: false, next_cost: { food: 30 }, next_time_sec: 120 },
+      { tid: 2, name: "伐木术", category: "domestic", level: 1, max_level: 10, can_research: true, next_cost: { wood: 40 }, next_time_sec: 90 },
+      { tid: 13, name: "医术", category: "military", level: 0, max_level: 10, can_research: false, next_cost: { food: 50 } },
     ];
     panel.setTechnics(rows, null);
-    const select = mount.querySelector<HTMLSelectElement>('[data-role="technic-select"]')!;
+    const read = (role: string) => mount.querySelector<HTMLElement>(`[data-role="${role}"]`)!;
+    const pick = (id: number) => mount.querySelector<HTMLButtonElement>(`[data-technic-id="${id}"]`)!;
     const button = mount.querySelector<HTMLButtonElement>('[data-action="research-technic"]')!;
-    const detail = mount.querySelector<HTMLElement>('[data-role="technic-detail"]')!;
-    expect(select.options[0].disabled).toBe(false);
-    expect(select.value).toBe("1");
-    expect(detail.textContent).toContain("粮 30");
-    expect(detail.textContent).toContain("需要书院 3 级");
+    expect(pick(1).disabled).toBe(false);
+    expect(pick(1).getAttribute("aria-pressed")).toBe("true");
+    expect(read("technic-cost").textContent).toContain("粮食30");
+    expect(read("technic-requirements").textContent).toContain("书院 4 级 · 当前 3 级");
     expect(button.disabled).toBe(true);
-    select.value = "13"; select.dispatchEvent(new Event("change", { bubbles: true }));
-    expect(detail.textContent).toContain("前置：农术 5 级");
-    select.value = "2"; select.dispatchEvent(new Event("change", { bubbles: true }));
-    expect(detail.textContent).toContain("木 40");
-    expect(detail.textContent).toContain("1:30");
-    expect(detail.textContent).toContain("木材产量");
+    pick(13).click();
+    expect(read("technic-requirements").textContent).toContain("农术 5 级");
+    const filter = mount.querySelector<HTMLSelectElement>('[data-field="technic-category"]')!;
+    filter.value = "military"; filter.dispatchEvent(new Event("change", { bubbles: true }));
+    expect(read("technic-list").children.length).toBe(1);
+    filter.value = ""; filter.dispatchEvent(new Event("change", { bubbles: true }));
+    pick(2).click();
+    expect(read("technic-cost").textContent).toContain("木材40");
+    expect(read("technic-duration").textContent).toContain("1:30");
+    expect(read("technic-effects").textContent).toContain("木材产量+2% → +4%");
     expect(button.disabled).toBe(false);
     button.click(); expect(started).toEqual([2]);
-    panel.setTechnics(rows, { tid: 2, target: 2, finish_at_ms: 1000 });
-    expect(select.value).toBe("2");
-    expect(mount.querySelector('[data-role="technic-status"]')?.textContent).toContain("伐木术");
+    panel.setTechnics(rows, { tid: 2, target: 2, started_at_ms: 1000, finish_at_ms: 71_000 });
+    expect(pick(2).getAttribute("aria-pressed")).toBe("true");
+    const level = read("technic-progress") as HTMLProgressElement;
+    const progress = read("research-progress") as HTMLProgressElement;
+    expect([level.value, level.max]).toEqual([1, 10]);
+    panel.updateResearchCountdown(36_000);
+    expect(progress.value).toBe(50);
+    expect(read("technic-status").textContent).toContain("伐木术 2 级 · 剩 0:35");
+    expect(panel.shouldRefreshCompletedResearch(36_000)).toBe(false);
+    panel.updateResearchCountdown(71_000);
+    expect(progress.value).toBe(100);
+    expect(read("technic-status").textContent).toContain("等待结算");
+    expect(panel.shouldRefreshCompletedResearch(71_000)).toBe(true);
     expect(button.disabled).toBe(true);
     session.wallet = { wood: 5 };
     panel.setTechnics(rows, null);
     expect(button.disabled).toBe(true);
-    expect(detail.textContent).toContain("当前资源不足");
-    panel.setTechnics([], null);
-    expect(button.disabled).toBe(true);
+    expect(read("technic-cost").textContent).toContain("缺 35");
     panel.detach();
   });
   it("shows preview and disables upgrade when resources insufficient", () => {

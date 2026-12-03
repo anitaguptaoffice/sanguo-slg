@@ -701,6 +701,9 @@ func (h *Hub) rescheduleJobsLocked(cityID int64, c *CityState) {
 			h.sched.add(j.FinishAt, func() { h.onDone(cityID, j.ID) })
 		}
 	}
+	if job := c.ResearchJob; job != nil && job.CityID == cityID && job.Status == QueueActive {
+		h.sched.add(job.FinishAt, func() { h.onResearchDone(cityID, job.ID) })
+	}
 }
 
 func (h *Hub) persistCity(cityID int64) {

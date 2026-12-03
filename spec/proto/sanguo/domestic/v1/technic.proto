@@ -24,6 +24,7 @@ message ResearchJobView {
   int32 tid = 1;
   int32 target = 2;
   int64 finish_at_ms = 3;
+  int64 started_at_ms = 4;
 }
 
 // route: domestic.v1.ListTechnics
@@ -46,4 +47,5 @@ message StartTechnicResearchResponse {
   TechnicView technic = 1;
   sanguo.common.v1.ResourceWallet wallet = 2;
   int64 finish_at_ms = 3;
+  ResearchJobView job = 4;
 }

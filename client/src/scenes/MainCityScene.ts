@@ -278,7 +278,7 @@ import {
 } from "@/net/hudFormat";
 import { MainCityDomesticSlotStrip } from "@/ui/MainCityDomesticSlotStrip";
 import { MainCitySlotUpgradeOverlay } from "@/ui/MainCitySlotUpgradeOverlay";
-import { MainCityBuildingPanel, type CityOfficeRow, type MarketView, type StorehouseView, type TechnicRow, type WallDefenseRow } from "@/ui/MainCityBuildingPanel";
+import { MainCityBuildingPanel, type CityOfficeRow, type MarketView, type ResearchJobView, type StorehouseView, type TechnicRow, type WallDefenseRow } from "@/ui/MainCityBuildingPanel";
 import { MainCityCityOfficePanel, type CityCivicView } from "@/ui/MainCityCityOfficePanel";
 import {
   CITY_CHIEF_HALL_SLOT_KEY,
@@ -370,6 +370,7 @@ export class MainCityScene implements Scene {
   private slotUpgradeOverlay!: MainCitySlotUpgradeOverlay;
   private domesticSlotStrip!: MainCityDomesticSlotStrip;
   private buildingPanel!: MainCityBuildingPanel;
+  private technicOperation: object | null = null;
   private marketOperation: object | null = null;
   private storehouseOperation: object | null = null;
   private citySceneMode: CitySceneMode = "inner";
@@ -1117,6 +1118,7 @@ export class MainCityScene implements Scene {
       },
     );
     this.buildingPanel.attach();
+    this.buildingPanel.onRefreshTechnics = () => void this.refreshTechnics();
     this.buildingPanel.onRefreshMarket = () => void this.refreshMarket();
     this.buildingPanel.onRefreshStorehouse = () => void this.refreshStorehouse();
     this.buildingPanel.getRoot().addEventListener("click", (event) => {
@@ -1219,6 +1221,7 @@ export class MainCityScene implements Scene {
     this.minimapEtaTickAccum += dt;
     if (this.minimapEtaTickAccum >= MINIMAP_ETA_TICK_S) {
       this.minimapEtaTickAccum = 0;
+      this.buildingPanel?.updateResearchCountdown?.();
       if (this.buildingPanel?.updateMarketDeliveries?.()) void this.refreshMarket(false);
       if (marchNeedsPoll(this.minimapMarches)) {
         this.marchClockMs = Date.now();
@@ -1254,6 +1257,7 @@ export class MainCityScene implements Scene {
   }
 
   leave(): void {
+    this.technicOperation = null;
     this.marketOperation = this.storehouseOperation = null;
     this.sceneActive = false;
     this.returnToServers = null;
@@ -3051,36 +3055,58 @@ export class MainCityScene implements Scene {
 
   private async refreshTechnics(): Promise<void> {
     const session = this.session;
-    if (!session?.cityId) return;
+    if (!session?.cityId || this.technicOperation) return;
+    const panel = this.buildingPanel;
+    const actor = captureActor(this.gateway, () => this.session);
+    const operation = {};
+    this.technicOperation = operation;
+    const current = () => actor() && this.technicOperation === operation && this.buildingPanel === panel;
+    panel.setTechnicState("loading", "正在读取科技…");
     try {
       const res = (await this.gateway.listTechnics(session.cityId)) as {
         technics?: TechnicRow[];
-        job?: { tid?: number; target?: number; finish_at_ms?: number } | null;
+        job?: ResearchJobView | null;
       };
-      if (this.session !== session) return;
-      this.buildingPanel.setTechnics(res.technics ?? [], res.job ?? null);
-    } catch (error) {
-      this.status = formatPanelGatewayErrorFromUnknown("build", error);
-      this.renderHud();
+      if (!current()) return;
+      const result = panel.setTechnics(res.technics ?? [], res.job ?? null);
+      panel.setTechnicState("idle", result);
+    } catch {
+      if (current()) panel.setTechnicState("idle", "无法读取书院，请刷新重试。", true);
+    } finally {
+      if (this.technicOperation === operation) this.technicOperation = null;
     }
   }
 
   private async startTechnicResearch(tid: number): Promise<void> {
     const session = this.session;
-    if (!session?.cityId) return;
+    if (!session?.cityId || this.technicOperation) return;
+    const panel = this.buildingPanel;
+    const actor = captureActor(this.gateway, () => this.session);
+    const operation = {};
+    this.technicOperation = operation;
+    const current = () => actor() && this.technicOperation === operation && this.buildingPanel === panel;
+    panel.setTechnicState("submitting", "");
     try {
       const res = (await this.gateway.startTechnicResearch(session.cityId, tid)) as {
         wallet?: ResourceWallet;
         finish_at_ms?: number;
+        job?: ResearchJobView;
+        technic?: TechnicRow;
       };
-      if (this.session !== session) return;
-      if (res.wallet) session.wallet = mergeCityResourceWallet(session.wallet, res.wallet);
-      this.status = "书院已开始研究";
+      if (!current() || !this.session) return;
+      if (res.wallet) this.session.wallet = mergeCityResourceWallet(this.session.wallet, res.wallet);
+      panel.setResearchJob(res.job ?? { tid, target: (res.technic?.level ?? 0) + 1, finish_at_ms: res.finish_at_ms });
+      panel.setTechnicState("idle", "");
+      this.cityStateFetch.clear();
       this.renderHud();
-      await this.refreshTechnics();
     } catch (error) {
-      this.status = formatPanelGatewayErrorFromUnknown("build", error);
-      this.renderHud();
+      if (!current()) return;
+      const message = error instanceof Error ? error.message : "";
+      panel.setTechnicState("idle", message === "insufficient resources" ? "资源不足，无法研究。" :
+        message === "academy research busy" ? "已有研究进行中，请刷新查看。" :
+          "暂未确认研究结果，请刷新核对。", true);
+    } finally {
+      if (this.technicOperation === operation) this.technicOperation = null;
     }
   }
 
@@ -3445,6 +3471,7 @@ export class MainCityScene implements Scene {
 
   private applyCityStatePoll(state: CityStateSnapshot): void {
     this.applyCityStateFromFetch(state);
+    if (this.buildingPanel?.shouldRefreshCompletedResearch?.()) void this.refreshTechnics();
     if (this.buildingPanel?.needsStorehouseRefresh?.()) void this.refreshStorehouse(false);
   }
 

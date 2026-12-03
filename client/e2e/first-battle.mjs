@@ -2,6 +2,7 @@
  * APP_URL, DATABASE_URL, and optional PSQL_PATH, CHROMIUM_PATH, SCREENSHOT_DIR.
  * Set COURTYARD_ONLY=1 to verify hall and building progress, unlocks and outer-city navigation.
  * Set CIVIC_ONLY=1 to verify the hall's civic controls after founding a city.
+ * Set ACADEMY_ONLY=1 to verify the technology catalog and research queue.
  * Set MARKET_ONLY=1 to verify trading, delivery and warehouse protection.
  * Set OUTER_ONLY=1 to verify the resource plots and their construction progress.
  * Only the new player's recruit clock is advanced. The march runs on the game clock.
@@ -406,6 +407,83 @@ async function verifyCityCivic(player) {
   step("civic meters and decrees update immediately and survive login", { population, cap, tax: 28, work: 20, levyGain, goldAfterPacify, moraleAfterPacify });
 }
 
+async function verifyAcademy(player) {
+  const academy = action("open-courtyard-academy");
+  const panel = page.locator('.building-panel:visible');
+  const entries = role("technic-list").locator("button");
+  const food = () => Number(sql("SELECT food FROM player_wallet WHERE server_id=1 AND player_id=:'player'", { player }));
+  giveBuildSpeedups(player, 2);
+  await page.setViewportSize({ width: 1600, height: 900 });
+  await openSpeedupBag();
+  for (const level of [2, 3]) {
+    await academy.click();
+    await panel.locator('[data-academy-tab="expand"]').click();
+    await action("confirm-upgrade").click();
+    await role("build-preview").filter({ hasText: "升级进行中" }).waitFor();
+    await panel.locator(".product-panel-close").click();
+    await speedUpCourtyardBuild("academy");
+    await role("courtyard-academy-level").filter({ hasText: new RegExp("^" + level + " 级$") }).waitFor();
+  }
+  await academy.click();
+  await until("all available and locked technics", async () => (await entries.count()) === 28);
+  await page.screenshot({ path: path.join(out, "academy-desktop.png"), animations: "disabled" });
+  await field("technic-category").selectOption("military");
+  assert(await entries.count() < 28);
+  await field("technic-search").fill("医");
+  await until("searched military tech", async () => (await entries.count()) === 1);
+  assert.equal(await role("technic-name").innerText(), "医术");
+  assert.match(await role("technic-requirements").innerText(), /农术 5 级/);
+  assert(await action("research-technic").isDisabled());
+  await page.screenshot({ path: path.join(out, "academy-locked.png"), animations: "disabled" });
+  await field("technic-category").selectOption("");
+  await field("technic-search").fill("农术");
+  const chosen = role("technic-list").getByRole("button", { name: /农术/ });
+  assert(await chosen.isVisible());
+  assert.match(await role("technic-effects").innerText(), /粮食产量\s*\+0% → \+2%/);
+  const cost = Number((await role("technic-cost").locator("div").filter({ hasText: "粮食" }).locator("dd").innerText()).replaceAll(",", ""));
+  const before = food();
+  await action("research-technic").click();
+  await role("research-progress").waitFor();
+  assert(await action("research-technic").isDisabled());
+  assert(Math.abs(food() - (before - cost)) <= 2);
+  const [start, finish] = sql(`SELECT floor(extract(epoch FROM start_at)*1000)::bigint,
+    floor(extract(epoch FROM finish_at)*1000)::bigint FROM work_queue
+    WHERE server_id=1 AND player_id=:'player' AND queue_type=2 AND status=1`, { player }).split("|").map(Number);
+  assert(start > 0 && finish > start);
+  await page.clock.setFixedTime(start + Math.floor((finish - start) / 2));
+  await page.setViewportSize({ width: 390, height: 844 });
+  await chooseServer();
+  await action("login-existing").click();
+  await academy.click();
+  await role("research-progress").waitFor();
+  const halfway = await role("research-progress").evaluate(el => el.value);
+  assert(Math.abs(halfway - 50) <= 1);
+  assert.equal(await role("technic-progress").evaluate(el => el.value), 0);
+  const bounds = await panel.boundingBox();
+  assert(bounds.x >= 0 && bounds.x + bounds.width <= 390);
+  await shot("academy-researching-mobile");
+  step("research catalog, prerequisites, real cost and resumed timer verified", { halfway, cost });
+
+  if (process.env.ACADEMY_RESTART_PATH) {
+    assert(sql(`UPDATE work_queue SET start_at=start_at-interval '10 minutes', finish_at=finish_at-interval '10 minutes'
+      WHERE server_id=1 AND player_id=:'player' AND queue_type=2 AND status=1 RETURNING queue_id`, { player }));
+    const restarted = spawnSync(process.env.ACADEMY_RESTART_PATH, [], { encoding: "utf8", timeout: 20000 });
+    assert(restarted.status === 0, restarted.error?.message ?? restarted.stderr);
+    await page.clock.setFixedTime(Date.now());
+    await chooseServer();
+    await action("login-existing").click();
+    await academy.click();
+    await until("settled research after server restart", () => sql(`SELECT level FROM player_research
+      WHERE server_id=1 AND player_id=:'player' AND tech_cfg_id=1`, { player }) === "1");
+    await action("refresh-technics").click();
+    await role("technic-level-range").filter({ hasText: "1 / 10 级" }).waitFor();
+    assert.match(await role("technic-effects").innerText(), /粮食产量\s*\+2% → \+4%/);
+    assert(await role("research-progress").isHidden());
+    await shot("academy-completed-mobile");
+    step("server restart settled the existing job and displayed next-level effect", { technic: "农术", level: 1 });
+  }
+}
+
 async function verifyMarket(player, x, y) {
   const directory = page.getByRole("navigation", { name: "内城建筑" });
   const panel = page.locator(".building-panel:visible");
@@ -740,6 +818,10 @@ try {
     assert.equal(await role("outer-hall-limit").innerText(), "田地等级上限 3 级");
     await action("toggle-city-scene").click();
     await action("open-courtyard-hall").waitFor();
+  } else if (process.env.ACADEMY_ONLY === "1") {
+    await verifyCourtyardUpgrade(player);
+    await verifyCourtyardGrowth(player);
+    await verifyAcademy(player);
   } else if (process.env.MARKET_ONLY === "1") {
     await verifyCourtyardUpgrade(player);
     await verifyCourtyardGrowth(player);

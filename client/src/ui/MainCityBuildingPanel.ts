@@ -32,6 +32,7 @@ export type MainCityBuildingPanelReskin = (root: HTMLElement) => void;
 export type TechnicRow = {
   tid?: number;
   name?: string;
+  category?: string;
   level?: number;
   max_level?: number;
   academy_level?: number;
@@ -40,6 +41,8 @@ export type TechnicRow = {
   next_cost?: { food?: number; wood?: number; stone?: number; iron?: number };
   next_time_sec?: number;
 };
+
+export type ResearchJobView = { tid?: number; target?: number; started_at_ms?: number; finish_at_ms?: number };
 
 export type CityOfficeRow = {
   office?: number;
@@ -79,8 +82,8 @@ export type MarketView = {
   wallet?: ResourceWallet; merchant_gold_limit?: number;
 };
 type MarketPane = "merchant" | "offers" | "own" | "deliveries" | "expand";
-const MARKET_RESOURCES = [["food", "粮食"], ["wood", "木材"], ["stone", "石料"], ["iron", "铁锭"]] as const;
-const MARKET_RESOURCE_OPTIONS = MARKET_RESOURCES.map(([, name], id) => `<option value="${id}">${name}</option>`).join("");
+const RESOURCE_NAMES = [["food", "粮食"], ["wood", "木材"], ["stone", "石料"], ["iron", "铁锭"]] as const;
+const MARKET_RESOURCE_OPTIONS = RESOURCE_NAMES.map(([, name], id) => `<option value="${id}">${name}</option>`).join("");
 const MARKET_RANGE_OPTIONS = [1, 4, 12, 24].map(hours => `<option value="${hours}">${hours} 小时</option>`).join("");
 export type TacticPresetRow = { unit_cfg_id?: number; troop_type?: number; target_type?: number; hold?: boolean };
 export type ScoutReportRow = { report_id?: number; x?: number; y?: number; tier?: number; target_name?: string; detail?: string; created_at_ms?: number };
@@ -123,7 +126,11 @@ export class MainCityBuildingPanel {
   private panel!: HTMLElement;
   private selectedSlotKey: string | null = null;
   private technics: TechnicRow[] = [];
-  private researchJob: { tid?: number; target?: number; finish_at_ms?: number } | null = null;
+  private researchJob: ResearchJobView | null = null;
+  private technicPhase: "idle" | "loading" | "submitting" = "idle";
+  private selectedTechnicId = 0;
+  private selectedAcademyView: "research" | "expand" = "expand";
+  private visibleTechnicRows = new Map<number, HTMLButtonElement>();
   private offices: CityOfficeRow[] = [];
   private officeHeroes: OfficeHeroOption[] = [];
   private wallDefenses: WallDefenseRow[] = [];
@@ -197,6 +204,10 @@ export class MainCityBuildingPanel {
         <div class="product-panel-header-actions">
           <button type="button" class="product-panel-close" data-action="close-panel" aria-label="关闭建筑面板">×</button>
         </div>
+      </div>
+      <div class="academy-view-switch" data-role="academy-view-switch" aria-label="书院功能" role="group" hidden>
+        <button type="button" data-academy-tab="research">科技研究</button>
+        <button type="button" data-academy-tab="expand">扩建书院</button>
       </div>
       <div class="market-view-switch" data-role="market-view-switch" aria-label="市场功能" role="group" hidden>
         <button type="button" data-market-tab="merchant">商人</button>
@@ -440,11 +451,41 @@ export class MainCityBuildingPanel {
           </div>
         </div>
         <div class="academy-technic-section hidden" data-role="academy-technics">
-          <h4>书院科技</h4>
-          <p data-role="technic-status"></p>
-          <label>科技 <select data-role="technic-select"></select></label>
-          <p data-role="technic-detail" aria-live="polite"></p>
-          <button type="button" data-action="research-technic">开始研究</button>
+          <div class="academy-overview">
+            <div><strong data-role="technic-status">书院空闲</strong>
+              <span data-role="technic-count"></span></div>
+            <button type="button" data-action="refresh-technics">刷新</button>
+            <progress data-role="research-progress" aria-label="当前研究进度" max="100" hidden></progress>
+            <span data-role="research-percent" hidden></span>
+          </div>
+          <p class="academy-feedback" data-role="technic-feedback" role="status"></p>
+          <div class="academy-columns">
+            <div class="academy-catalog">
+              <div class="academy-filters">
+                <input type="search" data-field="technic-search" aria-label="搜索科技" placeholder="搜索科技">
+                <select data-field="technic-category" aria-label="科技分类">
+                  <option value="">全部分类</option><option value="domestic">内政</option>
+                  <option value="military">军事</option><option value="command">统御</option>
+                </select>
+              </div>
+              <div class="academy-list" data-role="technic-list" aria-label="科技目录"></div>
+              <p data-role="technic-empty" hidden>未找到科技</p>
+            </div>
+            <section class="academy-detail" data-role="technic-detail" hidden>
+              <h4 data-role="technic-name"></h4>
+              <div class="technic-level-meter">
+                <progress data-role="technic-progress" aria-label="科技已研究等级"></progress>
+                <span data-role="technic-level-range"></span>
+              </div>
+              <dl class="academy-effects" data-role="technic-effects"></dl>
+              <dl class="academy-cost" data-role="technic-cost"></dl>
+              <ul class="academy-requirements" data-role="technic-requirements"></ul>
+              <div class="academy-commit">
+                <span data-role="technic-duration"></span>
+                <button type="button" class="art-btn-primary" data-action="research-technic">开始研究</button>
+              </div>
+            </section>
+          </div>
         </div>
       </div>
     `;
@@ -453,7 +494,8 @@ export class MainCityBuildingPanel {
     wireProductPanelChrome(this.panel);
     this.panel.addEventListener("input", () => this.updateCampaignFormationState());
     this.panel.addEventListener("change", () => this.updateCampaignFormationState());
-    this.panel.querySelector('[data-role="technic-select"]')?.addEventListener("change", () => this.renderTechnics());
+    this.panel.querySelector('[data-field="technic-search"]')?.addEventListener("input", () => this.renderTechnics());
+    this.panel.querySelector('[data-field="technic-category"]')?.addEventListener("change", () => this.renderTechnics());
     const market = this.panel.querySelector<HTMLElement>('[data-role="market"]')!;
     market.addEventListener("input", () => this.updateMarketDrafts());
     market.addEventListener("change", event => {
@@ -464,6 +506,7 @@ export class MainCityBuildingPanel {
       if (control.dataset.field === "offer-filter") this.renderMarket();
       else this.updateMarketDrafts();
     });
+    this.visibleTechnicRows.clear();
     this.resetCampaignFormation();
     this.focusTrap = createCenterPanelFocusTrap(this.panel, () => this.close());
     this.reskin?.(this.panel);
@@ -491,6 +534,9 @@ export class MainCityBuildingPanel {
 
   selectSlot(slotKey: string, opts?: { dismissTrigger?: HTMLElement | null }): void {
     this.selectedSlotKey = slotKey.trim() || null;
+    if (this.selectedSlotKey === "academy") {
+      this.selectedAcademyView = (this.buildingForSlot("academy")?.level ?? 0) > 0 ? "research" : "expand";
+    }
     if (this.selectedSlotKey === "market") {
       this.marketPane = (this.buildingForSlot("market")?.level ?? 0) > 0 ? "merchant" : "expand";
     }
@@ -506,11 +552,29 @@ export class MainCityBuildingPanel {
     this.focusTrap?.setOpen(true, trigger);
   }
 
-  setTechnics(techs: TechnicRow[], job: { tid?: number; target?: number; finish_at_ms?: number } | null): void {
+  setTechnics(techs: TechnicRow[], job: ResearchJobView | null): string {
+    const previous = this.researchJob;
     this.technics = techs;
     this.researchJob = job;
     this.renderTechnics();
+    const completed = !job && previous && techs.find(row => row.tid === previous.tid && (row.level ?? 0) >= (previous.target ?? 1));
+    return completed ? `${completed.name ?? "科技"}已研究至 ${completed.level} 级` : "";
   }
+
+  setTechnicState(phase: "idle" | "loading" | "submitting", message: string, error = false): void {
+    this.technicPhase = phase;
+    const feedback = this.panel.querySelector<HTMLElement>('[data-role="technic-feedback"]')!;
+    feedback.textContent = message;
+    feedback.dataset.error = String(error);
+    this.renderTechnics();
+  }
+
+  setResearchJob(job: ResearchJobView): void {
+    this.researchJob = job;
+    this.renderTechnics();
+  }
+
+  onRefreshTechnics?: () => void;
 
   setCityOffices(offices: CityOfficeRow[], heroes: OfficeHeroOption[]): void {
     this.offices = offices;
@@ -585,6 +649,7 @@ export class MainCityBuildingPanel {
     levelEl.textContent = level > 0 ? `当前 Lv${level}` : "未建造";
     const academy = this.panel.querySelector<HTMLElement>('[data-role="academy-technics"]');
     academy?.classList.toggle("hidden", slotKey !== "academy");
+    this.syncAcademyView(slotKey === "academy");
     if (slotKey === "academy") this.renderTechnics();
     const diplomacyEl = this.panel.querySelector<HTMLElement>('[data-role="diplomacy"]');
     diplomacyEl?.classList.toggle("hidden", slotKey !== "diplomacy");
@@ -1152,7 +1217,7 @@ export class MainCityBuildingPanel {
   needsStorehouseRefresh(): boolean {
     if (!this.isOpen() || this.selectedSlotKey !== "warehouse" || !this.storehouse?.wallet) return false;
     const wallet = this.wallet();
-    return MARKET_RESOURCES.some(([key]) => (wallet?.[key] ?? 0) !== (this.storehouse?.wallet?.[key] ?? 0)) ||
+    return RESOURCE_NAMES.some(([key]) => (wallet?.[key] ?? 0) !== (this.storehouse?.wallet?.[key] ?? 0)) ||
       (this.buildingForSlot("warehouse")?.level ?? 0) !== (this.storehouse.level ?? 0);
   }
 
@@ -1177,7 +1242,7 @@ export class MainCityBuildingPanel {
   }
 
   private stockOf(resource: number): number {
-    const key = MARKET_RESOURCES[resource]?.[0];
+    const key = RESOURCE_NAMES[resource]?.[0];
     if (!key) return 0;
     return this.wallet()?.[key] ?? this.market?.wallet?.[key] ?? 0;
   }
@@ -1436,7 +1501,7 @@ export class MainCityBuildingPanel {
     limit.textContent = s.capacity_per_resource ? marketNumber(s.capacity_per_resource) : "—";
     bonus.textContent = `+${marketNumber(s.capacity_bonus ?? 0)}`;
     const stock = s.wallet ?? this.wallet();
-    const resources = MARKET_RESOURCES.map(([key, name]) => {
+    const resources = RESOURCE_NAMES.map(([key, name]) => {
       const card = document.createElement("article");
       card.className = "storehouse-resource";
       card.dataset.stockResource = key;
@@ -1485,61 +1550,167 @@ export class MainCityBuildingPanel {
     if (prev) select.value = String(prev);
   }
 
+  private syncAcademyView(show: boolean): void {
+    this.panel.querySelector<HTMLElement>('[data-role="academy-view-switch"]')!.hidden = !show;
+    if (show) this.panel.dataset.academyView = this.selectedAcademyView;
+    else delete this.panel.dataset.academyView;
+    for (const tab of this.panel.querySelectorAll<HTMLButtonElement>("[data-academy-tab]")) {
+      tab.setAttribute("aria-pressed", String(tab.dataset.academyTab === this.selectedAcademyView));
+    }
+  }
+
+  updateResearchCountdown(nowMs = Date.now()): void {
+    if (!this.isOpen() || this.selectedSlotKey !== "academy") return;
+    const status = this.panel.querySelector<HTMLElement>('[data-role="technic-status"]')!;
+    const meter = this.panel.querySelector<HTMLProgressElement>('[data-role="research-progress"]')!;
+    const percent = this.panel.querySelector<HTMLElement>('[data-role="research-percent"]')!;
+    const job = this.researchJob;
+    const finish = job?.finish_at_ms ?? 0;
+    const start = job?.started_at_ms ?? 0;
+    const remaining = formatUpgradeRemaining(finish, nowMs);
+    const active = finish > 0;
+    const name = this.technics.find(row => row.tid === job?.tid)?.name ?? "科技";
+    const line = active ? `${name} ${job?.target ?? ""} 级 · ${remaining ?? "等待结算"}` : "书院空闲";
+    if (status.textContent !== line) status.textContent = line;
+    meter.hidden = !active;
+    const value = !active ? null : finish <= nowMs ? 100 :
+      start > 0 && start < finish ? Math.floor(Math.max(0, (nowMs - start) * 100 / (finish - start))) : null;
+    if (value === null) meter.removeAttribute("value");
+    else if (!meter.hasAttribute("value") || meter.value !== value) meter.value = value;
+    percent.hidden = value === null;
+    const label = value === null ? "" : `${value}%`;
+    if (percent.textContent !== label) percent.textContent = label;
+  }
+
+  shouldRefreshCompletedResearch(nowMs = Date.now()): boolean {
+    const finish = this.researchJob?.finish_at_ms ?? 0;
+    return this.isOpen() && this.selectedSlotKey === "academy" && finish > 0 && finish <= nowMs;
+  }
+
   private renderTechnics(): void {
     const section = this.panel?.querySelector<HTMLElement>('[data-role="academy-technics"]');
     if (!section || section.classList.contains("hidden")) return;
-    const select = section.querySelector<HTMLSelectElement>('[data-role="technic-select"]');
-    const detail = section.querySelector<HTMLElement>('[data-role="technic-detail"]');
-    const status = section.querySelector<HTMLElement>('[data-role="technic-status"]');
-    const button = section.querySelector<HTMLButtonElement>('[data-action="research-technic"]');
-    if (!select || !detail || !status || !button) return;
-    if (this.researchJob?.finish_at_ms) {
-      const name = this.technics.find(row => row.tid === this.researchJob?.tid)?.name ?? "科技";
-      status.textContent = `研究中：${name} · ${this.researchJob.target} 级，${new Date(Number(this.researchJob.finish_at_ms)).toLocaleTimeString()} 完成`;
-    } else {
-      status.textContent = "书院空闲";
-    }
-    const prev = Number(select.value);
-    select.innerHTML = "";
-    for (const t of this.technics) {
-      const option = document.createElement("option");
-      option.value = String(t.tid ?? 0);
-      option.textContent = `${t.name ?? "科技"} · ${t.level ?? 0}/${t.max_level ?? 0} 级`;
-      select.appendChild(option);
-    }
-    if (prev && this.technics.some((t) => t.tid === prev)) select.value = String(prev);
-    const sel = this.technics.find((t) => t.tid === Number(select.value)) ?? this.technics[0];
-    button.disabled = Boolean(this.researchJob?.finish_at_ms) || !sel?.can_research;
-    if (!sel) {
-      detail.textContent = "暂无科技资料";
-      return;
-    }
-    const terms: string[] = [];
-    const config = technicCatalog.find(row => row.tid === sel.tid);
-    const next = config?.levels.find(row => row.level === (sel.level ?? 0) + 1);
-    if (next) {
-      const bonus = Object.entries(next.bonus).filter(([key]) => TECHNIC_BONUS_LABELS[key])
-        .map(([key, value]) => `${TECHNIC_BONUS_LABELS[key]} +${value}${key.endsWith("_pct") ? "%" : ""}`);
-      if (bonus.length) terms.push(`下一级效果：${bonus.join("、")}`);
-    }
-    if (sel.next_cost) {
-      const c = sel.next_cost;
-      terms.push(`升至 ${(sel.level ?? 0) + 1} 级：粮 ${c.food ?? 0} · 木 ${c.wood ?? 0} · 石 ${c.stone ?? 0} · 铁 ${c.iron ?? 0}`);
-      if (sel.next_time_sec) terms.push(`耗时 ${formatUpgradeDurationSec(Number(sel.next_time_sec))}`);
-      const wallet = this.getSession()?.wallet;
-      const resources = ["food", "wood", "stone", "iron"] as const;
-      if (wallet && resources.some(key => Number(wallet[key] ?? 0) < Number(c[key] ?? 0))) {
-        button.disabled = true;
-        terms.push("当前资源不足");
+    this.updateResearchCountdown();
+    const read = (role: string) => section.querySelector<HTMLElement>(`[data-role="${role}"]`)!;
+    const query = section.querySelector<HTMLInputElement>('[data-field="technic-search"]')!.value.trim().toLowerCase();
+    const category = section.querySelector<HTMLSelectElement>('[data-field="technic-category"]')!.value;
+    const rows = this.technics.filter(row => (!category || (row.category ?? technicCatalog.find(t => t.tid === row.tid)?.category) === category) &&
+      (row.name ?? "").toLowerCase().includes(query));
+    const selected = rows.find(row => row.tid === this.selectedTechnicId) ?? rows[0];
+    this.selectedTechnicId = selected?.tid ?? 0;
+    this.renderTechnicCatalog(read("technic-list"), rows);
+    const discovered = this.technics.filter(row => (row.level ?? 0) > 0).length;
+    const count = this.technics.length ? `已研习 ${discovered} / ${this.technics.length} 项` : "";
+    if (read("technic-count").textContent !== count) read("technic-count").textContent = count;
+    read("technic-empty").hidden = rows.length > 0 || this.technicPhase === "loading";
+    section.querySelector<HTMLButtonElement>('[data-action="refresh-technics"]')!.disabled = this.technicPhase !== "idle";
+    const detail = read("technic-detail");
+    detail.hidden = !selected;
+    if (selected) this.renderTechnicDetails(detail, selected);
+  }
+
+  private renderTechnicCatalog(list: HTMLElement, rows: TechnicRow[]): void {
+    const visible = new Set(rows.map(row => row.tid));
+    for (const [id, button] of this.visibleTechnicRows) {
+      if (!visible.has(id)) {
+        button.remove();
+        this.visibleTechnicRows.delete(id);
       }
     }
-    if (sel.reason) terms.push(sel.reason.replace(/Lv(\d+)/g, "$1 级"));
-    else if (sel.academy_level) terms.push(`需书院 ${sel.academy_level} 级`);
-    for (const prerequisite of config?.prereqs ?? []) {
-      const required = this.technics.find(row => row.tid === prerequisite.tid);
-      if (required) terms.push(`前置：${required.name} ${prerequisite.level} 级（当前 ${required.level ?? 0} 级）`);
+    for (const [index, row] of rows.entries()) {
+      const id = row.tid ?? 0;
+      let button = this.visibleTechnicRows.get(id);
+      if (!button) {
+        button = document.createElement("button");
+        button.type = "button";
+        button.dataset.technicId = String(id);
+        button.innerHTML = "<strong></strong><small></small>";
+        this.visibleTechnicRows.set(id, button);
+      }
+      if (list.children[index] !== button) list.insertBefore(button, list.children[index] ?? null);
+      const name = row.name ?? "科技";
+      const level = row.level ?? 0;
+      const active = this.researchJob?.tid === id;
+      const maxed = (row.max_level ?? 0) > 0 && level >= row.max_level!;
+      const status = active ? "研究中" : maxed ? "满级" : row.can_research ? "已解锁" : "未解锁";
+      const detail = `${level} 级 · ${status}`;
+      if (button.firstElementChild!.textContent !== name) button.firstElementChild!.textContent = name;
+      if (button.lastElementChild!.textContent !== detail) button.lastElementChild!.textContent = detail;
+      button.setAttribute("aria-pressed", String(id === this.selectedTechnicId));
+      button.dataset.unlocked = String(Boolean(row.can_research || maxed));
     }
-    detail.textContent = terms.join("\n");
+  }
+
+  private renderTechnicDetails(detail: HTMLElement, row: TechnicRow): void {
+    const read = (role: string) => detail.querySelector<HTMLElement>(`[data-role="${role}"]`)!;
+    const level = row.level ?? 0;
+    const max = row.max_level ?? 0;
+    read("technic-name").textContent = row.name ?? "科技";
+    const meter = read("technic-progress") as HTMLProgressElement;
+    meter.max = Math.max(1, max);
+    meter.value = level;
+    read("technic-level-range").textContent = `${level} / ${max} 级`;
+    const config = technicCatalog.find(tech => tech.tid === row.tid);
+    const current = config?.levels.find(tier => tier.level === level);
+    const next = config?.levels.find(tier => tier.level === level + 1);
+    const effects = Object.entries(next?.bonus ?? current?.bonus ?? {}).flatMap(([key, value]) => {
+      if (!TECHNIC_BONUS_LABELS[key]) return [];
+      const before = (current?.bonus as Record<string, number> | undefined)?.[key] ?? 0;
+      const unit = key.endsWith("_pct") ? "%" : "";
+      return [this.technicDetailRow(TECHNIC_BONUS_LABELS[key], next ? `+${before}${unit} → +${value}${unit}` : `+${value}${unit}`)];
+    });
+    read("technic-effects").replaceChildren(...effects);
+
+    const wallet = this.getSession()?.wallet;
+    let shortage = false;
+    const costs = RESOURCE_NAMES.flatMap(([key, label]) => {
+      const cost = row.next_cost?.[key] ?? 0;
+      if (!cost) return [];
+      const missing = wallet ? Math.max(0, cost - (wallet[key] ?? 0)) : 0;
+      if (missing) shortage = true;
+      const value = cost.toLocaleString("zh-CN");
+      return [this.technicDetailRow(label, missing ? `${value} · 缺 ${missing.toLocaleString("zh-CN")}` : value, !!missing)];
+    });
+    read("technic-cost").replaceChildren(...costs);
+
+    const requirements: { label: string; met: boolean }[] = [];
+    const requiredLevel = row.academy_level ?? config?.academy_level ?? 0;
+    const academyLevel = this.buildingForSlot("academy")?.level ?? 0;
+    if (requiredLevel > 0 && level < max) {
+      requirements.push({ label: `书院 ${requiredLevel} 级 · 当前 ${academyLevel} 级`, met: academyLevel >= requiredLevel });
+    }
+    for (const prerequisite of level < max ? config?.prereqs ?? [] : []) {
+      const required = this.technics.find(tech => tech.tid === prerequisite.tid);
+      const actual = required?.level ?? 0;
+      const name = required?.name ?? technicCatalog.find(tech => tech.tid === prerequisite.tid)?.name ?? "前置科技";
+      requirements.push({ label: `${name} ${prerequisite.level} 级 · 当前 ${actual} 级`, met: actual >= prerequisite.level });
+    }
+    if (!row.can_research && level < max && !requirements.some(req => !req.met)) {
+      requirements.push({ label: "暂未满足研究条件", met: false });
+    }
+    read("technic-requirements").replaceChildren(...requirements.map(req => {
+      const item = document.createElement("li");
+      item.dataset.met = String(req.met);
+      item.textContent = `${req.met ? "已满足" : "未满足"} · ${req.label}`;
+      return item;
+    }));
+    const active = (this.researchJob?.finish_at_ms ?? 0) > 0;
+    const button = detail.querySelector<HTMLButtonElement>('[data-action="research-technic"]')!;
+    button.disabled = this.technicPhase !== "idle" || active || shortage || !row.can_research;
+    button.textContent = this.technicPhase === "submitting" ? "正在派发研究" : active ? "正在研究" :
+      level >= max ? "已满级" : shortage ? "资源不足" : `研究至 ${level + 1} 级`;
+    read("technic-duration").textContent = row.next_time_sec ? `预计 ${formatUpgradeDurationSec(row.next_time_sec)}` : "";
+  }
+
+  private technicDetailRow(label: string, value: string, deficit = false): HTMLElement {
+    const row = document.createElement("div");
+    const term = document.createElement("dt");
+    const amount = document.createElement("dd");
+    term.textContent = label;
+    amount.textContent = value;
+    row.dataset.deficit = String(deficit);
+    row.append(term, amount);
+    return row;
   }
 
   private onClick(ev: Event): void {
@@ -1569,6 +1740,22 @@ export class MainCityBuildingPanel {
     }
     if (btn?.dataset.action === "refresh-storehouse") {
       this.onRefreshStorehouse?.();
+      return;
+    }
+    const academyTab = btn?.dataset.academyTab;
+    if (academyTab === "research" || academyTab === "expand") {
+      this.selectedAcademyView = academyTab;
+      this.syncAcademyView(true);
+      resetCenterPanelViewportScroll(this.panel);
+      return;
+    }
+    if (btn?.dataset.technicId) {
+      this.selectedTechnicId = Number(btn.dataset.technicId);
+      this.renderTechnics();
+      return;
+    }
+    if (btn?.dataset.action === "refresh-technics") {
+      if (!btn.disabled) this.onRefreshTechnics?.();
       return;
     }
     if (btn?.getAttribute("data-action") === "jump-prerequisite-hall") {
@@ -1724,9 +1911,7 @@ export class MainCityBuildingPanel {
       return;
     }
     if (btn?.getAttribute("data-action") === "research-technic") {
-      const select = this.panel.querySelector<HTMLSelectElement>('[data-role="technic-select"]');
-      const tid = Number(select?.value ?? 0);
-      if (tid > 0 && !btn.disabled) this.onResearchTechnic?.(tid);
+      if (this.selectedTechnicId > 0 && !btn.disabled) this.onResearchTechnic?.(this.selectedTechnicId);
       return;
     }
     if (btn?.getAttribute("data-action") === "demolish-building") {

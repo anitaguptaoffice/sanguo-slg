@@ -31,8 +31,8 @@ func TestPGStoreRoundTripQueuedBuild(t *testing.T) {
 	}
 
 	res, err := h1.StartBuildingUpgrade(9001, "farm", 2)
-	if err != nil || !res.InProgress {
-		t.Fatal("active build")
+	if err != nil || !res.InProgress || !res.StartedAt.Equal(clock) {
+		t.Fatalf("active build: %+v, err=%v", res, err)
 	}
 	if _, err := h1.StartBuildingUpgrade(9001, "lumber", 3); err != nil {
 		t.Fatal(err)
@@ -51,9 +51,15 @@ func TestPGStoreRoundTripQueuedBuild(t *testing.T) {
 	for _, j := range loaded.BuildJobs {
 		if j.Status == QueueActive {
 			active++
+			if !j.StartedAt.Equal(res.StartedAt) {
+				t.Fatalf("loaded start=%v want=%v", j.StartedAt, res.StartedAt)
+			}
 		}
 		if j.Status == QueueWaiting {
 			waiting++
+			if !j.StartedAt.IsZero() {
+				t.Fatalf("waiting build has a start: %v", j.StartedAt)
+			}
 		}
 	}
 	if active != 1 || waiting != 1 {
@@ -66,6 +72,9 @@ func TestPGStoreRoundTripQueuedBuild(t *testing.T) {
 	}
 	for _, j := range loaded.BuildJobs {
 		if j.CfgID == 3 && j.Status == QueueActive {
+			if !j.StartedAt.Equal(clock) {
+				t.Fatalf("promoted build start=%v want=%v", j.StartedAt, clock)
+			}
 			clock = j.FinishAt
 		}
 	}
