@@ -63,7 +63,7 @@ func TestPGMarketMerchantAndOffers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(snap.Offers) != 1 || snap.Offers[0].Distance != 10 || snap.Offers[0].DeliverSeconds != 167 {
+	if len(snap.Offers) != 1 || snap.Offers[0].Distance != 10 || snap.Offers[0].DeliverSeconds != 167 || snap.Offers[0].RangeHours != 4 {
 		t.Fatalf("offers = %+v", snap.Offers)
 	}
 	bought, err := m.BuyOffer(ctx, 1, 72, 42, offer.Offer.OfferID)
@@ -74,7 +74,8 @@ func TestPGMarketMerchantAndOffers(t *testing.T) {
 		t.Fatalf("buy offer = %+v", bought)
 	}
 	snap, err = m.Snapshot(ctx, 1, 72, 42)
-	if err != nil || len(snap.Deliveries) != 1 {
+	if err != nil || len(snap.Deliveries) != 1 || snap.Deliveries[0].StartedAt == nil ||
+		!snap.Deliveries[0].StartedAt.Equal(now) {
 		t.Fatalf("deliveries = %+v %v", snap.Deliveries, err)
 	}
 	if _, err := pool.Exec(ctx, `UPDATE market_offer SET deliver_at=$2 WHERE server_id=1 AND offer_id=$1`,

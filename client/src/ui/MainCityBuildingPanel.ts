@@ -6,7 +6,7 @@ import {
   buildSubmitButtonLabel,
   type BuildSubmitState,
 } from "@/net/buildSubmitFeedback";
-import { buildingBySlot } from "@/net/hudFormat";
+import { buildingBySlot, formatUpgradeRemaining } from "@/net/hudFormat";
 import { formatBuildUpgradeCostLine } from "@/net/buildUpgradeCostLine";
 import { formatUpgradeDurationSec, previewUpgradeCost } from "@/net/previewUpgradeCost";
 import { buildUpgradePrerequisiteHint } from "@/net/buildUpgradePrerequisite";
@@ -61,16 +61,27 @@ export type MarketOfferRow = {
   offer_id?: number; seller_city_id?: number; seller_name?: string; resource_type?: number;
   amount?: number; price_milli?: number; gold_total?: number; distance?: number;
   deliver_seconds?: number; own?: boolean;
+  range_hours?: number;
 };
 export type MarketDeliveryRow = {
   offer_id?: number; seller_city_id?: number; resource_type?: number;
   amount?: number; gold_total?: number; deliver_at_ms?: number;
+  started_at_ms?: number;
+};
+export type MarketResourceQuote = {
+  resource_type?: number; merchant_price_milli?: number; min_offer_price_milli?: number; max_offer_price_milli?: number;
 };
 export type MarketView = {
   market_level?: number; listing_capacity?: number; caravan_capacity?: number;
   max_listing_amount?: number; gold?: number; offers?: MarketOfferRow[];
   own_offers?: MarketOfferRow[]; deliveries?: MarketDeliveryRow[];
+  resource_prices_milli?: number[]; resource_quotes?: MarketResourceQuote[];
+  wallet?: ResourceWallet; merchant_gold_limit?: number;
 };
+type MarketPane = "merchant" | "offers" | "own" | "deliveries" | "expand";
+const MARKET_RESOURCES = [["food", "粮食"], ["wood", "木材"], ["stone", "石料"], ["iron", "铁锭"]] as const;
+const MARKET_RESOURCE_OPTIONS = MARKET_RESOURCES.map(([, name], id) => `<option value="${id}">${name}</option>`).join("");
+const MARKET_RANGE_OPTIONS = [1, 4, 12, 24].map(hours => `<option value="${hours}">${hours} 小时</option>`).join("");
 export type TacticPresetRow = { unit_cfg_id?: number; troop_type?: number; target_type?: number; hold?: boolean };
 export type ScoutReportRow = { report_id?: number; x?: number; y?: number; tier?: number; target_name?: string; detail?: string; created_at_ms?: number };
 export type BeaconWarningRow = { warning_id?: number; x?: number; y?: number; purpose?: number; arrive_at_ms?: number; beacon_level?: number; attacker_player_id?: number; attacker_troops?: number };
@@ -105,7 +116,7 @@ export type EquipmentRow = {
 };
 export type StorehouseView = {
   level?: number; capacity_bonus?: number; protection_percent?: number;
-  protected_amount?: { food?: number; wood?: number; stone?: number; iron?: number };
+  protected_amount?: ResourceWallet; wallet?: ResourceWallet; capacity_per_resource?: number;
 };
 
 export class MainCityBuildingPanel {
@@ -119,7 +130,13 @@ export class MainCityBuildingPanel {
   private wallArea = 0;
   private wallUsed = 0;
   private market: MarketView | null = null;
+  private marketPane: MarketPane = "expand";
+  private merchantDirection: "buy" | "sell" = "buy";
+  private marketBusy = false;
+  private nextDeliveryRefresh = 0;
+  private lastMarketLists?: { view: MarketView | null; filter: string; busy: boolean };
   private storehouse: StorehouseView | null = null;
+  private warehousePane: "stock" | "expand" = "expand";
   private tactics: TacticPresetRow[] = [];
   private equipmentHeroId = 0;
   private equipped: EquipmentRow[] = [];
@@ -171,6 +188,7 @@ export class MainCityBuildingPanel {
 
   attach(): void {
     this.panel = document.createElement("div");
+    this.lastMarketLists = undefined;
     this.panel.className = "building-panel product-building-panel hidden";
     this.panel.dataset.centerPanel = "building";
     this.panel.innerHTML = `
@@ -179,6 +197,17 @@ export class MainCityBuildingPanel {
         <div class="product-panel-header-actions">
           <button type="button" class="product-panel-close" data-action="close-panel" aria-label="关闭建筑面板">×</button>
         </div>
+      </div>
+      <div class="market-view-switch" data-role="market-view-switch" aria-label="市场功能" role="group" hidden>
+        <button type="button" data-market-tab="merchant">商人</button>
+        <button type="button" data-market-tab="offers">挂单</button>
+        <button type="button" data-market-tab="own">我的</button>
+        <button type="button" data-market-tab="deliveries">商队</button>
+        <button type="button" data-market-tab="expand">扩建</button>
+      </div>
+      <div class="market-view-switch" data-role="warehouse-view-switch" aria-label="仓库功能" role="group" hidden>
+        <button type="button" data-warehouse-tab="stock">库存与保护</button>
+        <button type="button" data-warehouse-tab="expand">扩建仓库</button>
       </div>
       <div class="panel-scroll-body" data-role="building-scroll">
         <div class="building-detail-card">
@@ -216,32 +245,53 @@ export class MainCityBuildingPanel {
           <div class="city-civic-actions" data-role="wounded-buttons"></div>
         </div>
         <div class="market-section hidden" data-role="market">
-          <h4>NPC 商人</h4>
-          <p data-role="market-status"></p>
-          <label>资源 <select data-field="market-resource">
-            <option value="0">粮食</option><option value="1">木材</option>
-            <option value="2">石料</option><option value="3">铁锭</option>
-          </select></label>
-          <label>数量 <input type="number" min="1" step="1" value="100" data-field="market-amount"></label>
-          <div class="city-civic-actions">
-            <button type="button" data-action="buy-merchant">向商人买入</button>
-            <button type="button" data-action="sell-merchant">向商人卖出</button>
+          <div class="market-overview">
+            <strong data-role="market-status"></strong><button type="button" data-action="refresh-market">刷新</button>
+            <div><span data-role="market-listing-count"></span><progress data-role="market-listing-capacity" aria-label="挂单占用"></progress></div>
+            <div><span data-role="market-caravan-count"></span><progress data-role="market-caravan-capacity" aria-label="商队占用"></progress></div>
           </div>
-          <h4>同服挂单</h4>
-          <p data-role="market-offers-status"></p>
-          <div data-role="market-offers"></div>
-          <h4>我的挂单</h4>
-          <div data-role="market-own"></div>
-          <h4>商队运输</h4>
-          <div data-role="market-deliveries"></div>
-          <h4>发布挂单</h4>
-          <label>数量 <input type="number" min="1" step="1" value="100" data-field="offer-amount"></label>
-          <label>单价（千金币/单位） <input type="number" min="1" step="1" value="100" data-field="offer-price"></label>
-          <label>可见范围 <select data-field="offer-hours">
-            <option value="1">1 小时</option><option value="4">4 小时</option>
-            <option value="12">12 小时</option><option value="24">24 小时</option>
-          </select></label>
-          <button type="button" data-action="create-offer">发布挂单</button>
+          <p class="market-feedback" data-role="market-feedback" role="status"></p>
+          <section class="market-card" data-market-pane="merchant" hidden>
+            <div class="market-directions" role="group" aria-label="商人交易方向">
+              <button type="button" data-merchant-mode="buy">买入</button>
+              <button type="button" data-merchant-mode="sell">卖出</button>
+            </div>
+            <div class="market-fields">
+              <label>资源<select data-field="market-resource">${MARKET_RESOURCE_OPTIONS}</select></label>
+              <label>数量<input type="number" min="1" step="1" value="100" data-field="market-amount"></label>
+            </div>
+            <dl class="market-values">
+              <div><dt>单价</dt><dd data-role="merchant-unit-price"></dd></div>
+              <div><dt>当前库存</dt><dd data-role="merchant-stock"></dd></div>
+              <div><dt data-role="merchant-total-label"></dt><dd data-role="merchant-total"></dd></div>
+            </dl>
+            <p data-role="merchant-problem"></p>
+            <button type="button" class="art-btn-primary" data-action="buy-merchant">确认买入</button>
+            <button type="button" class="art-btn-primary" data-action="sell-merchant" hidden>确认卖出</button>
+          </section>
+          <section class="market-card" data-market-pane="offers" hidden>
+            <label>筛选资源<select data-field="offer-filter"><option value="">全部资源</option>${MARKET_RESOURCE_OPTIONS}</select></label>
+            <div class="market-rows" data-role="market-offers"></div>
+          </section>
+          <section class="market-card" data-market-pane="own" hidden>
+            <div class="market-rows" data-role="market-own"></div>
+            <h4>发布挂单</h4>
+            <div class="market-fields">
+              <label>资源<select data-field="offer-resource">${MARKET_RESOURCE_OPTIONS}</select></label>
+              <label>出售数量<input type="number" min="1" step="1" value="100" data-field="offer-amount"></label>
+              <label>单价（黄金 / 单位）<input type="number" min="0.001" step="0.001" data-field="offer-price"></label>
+              <label>可见运距<select data-field="offer-hours">${MARKET_RANGE_OPTIONS}</select></label>
+            </div>
+            <dl class="market-values">
+              <div><dt>允许单价</dt><dd data-role="offer-price-range"></dd></div>
+              <div><dt>预计成交所得</dt><dd data-role="offer-proceeds"></dd></div>
+            </dl>
+            <p data-role="offer-problem"></p>
+            <button type="button" class="art-btn-primary" data-action="create-offer">发布挂单</button>
+          </section>
+          <section class="market-card" data-market-pane="deliveries" hidden>
+            <div class="market-rows" data-role="market-deliveries"></div>
+          </section>
         </div>
         <div class="drill-tactics hidden" data-role="drill-tactics">
           <h4>校场战术</h4>
@@ -296,8 +346,14 @@ export class MainCityBuildingPanel {
           <div data-role="equipment-inventory"></div>
         </div>
         <div class="storehouse-section hidden" data-role="storehouse">
-          <h4>仓库</h4>
-          <p data-role="storehouse-status"></p>
+          <div class="storehouse-heading">
+            <strong data-role="storehouse-status"></strong><button type="button" data-action="refresh-storehouse">刷新</button>
+          </div>
+          <p data-role="storehouse-feedback" class="market-feedback" role="status"></p>
+          <dl class="market-values" data-role="storehouse-capacity" hidden>
+            <div><dt>每种资源产出上限</dt><dd></dd></div><div><dt>仓库容量加成</dt><dd></dd></div>
+          </dl>
+          <div class="storehouse-resources" data-role="storehouse-resources"></div>
         </div>
         <div class="diplomacy-section hidden" data-role="diplomacy">
           <h4>联盟外交与驻军</h4>
@@ -398,6 +454,16 @@ export class MainCityBuildingPanel {
     this.panel.addEventListener("input", () => this.updateCampaignFormationState());
     this.panel.addEventListener("change", () => this.updateCampaignFormationState());
     this.panel.querySelector('[data-role="technic-select"]')?.addEventListener("change", () => this.renderTechnics());
+    const market = this.panel.querySelector<HTMLElement>('[data-role="market"]')!;
+    market.addEventListener("input", () => this.updateMarketDrafts());
+    market.addEventListener("change", event => {
+      const control = event.target as HTMLSelectElement;
+      if (control.dataset.field === "offer-resource") {
+        this.setDefaultOfferPrice();
+      }
+      if (control.dataset.field === "offer-filter") this.renderMarket();
+      else this.updateMarketDrafts();
+    });
     this.resetCampaignFormation();
     this.focusTrap = createCenterPanelFocusTrap(this.panel, () => this.close());
     this.reskin?.(this.panel);
@@ -425,6 +491,12 @@ export class MainCityBuildingPanel {
 
   selectSlot(slotKey: string, opts?: { dismissTrigger?: HTMLElement | null }): void {
     this.selectedSlotKey = slotKey.trim() || null;
+    if (this.selectedSlotKey === "market") {
+      this.marketPane = (this.buildingForSlot("market")?.level ?? 0) > 0 ? "merchant" : "expand";
+    }
+    if (this.selectedSlotKey === "warehouse") {
+      this.warehousePane = (this.buildingForSlot("warehouse")?.level ?? 0) > 0 ? "stock" : "expand";
+    }
     openCenterPanel(this.panel);
     resetCenterPanelViewportScroll(this.panel);
     this.render();
@@ -537,6 +609,7 @@ export class MainCityBuildingPanel {
     if (slotKey === "wall") this.renderWall();
     const marketEl = this.panel.querySelector<HTMLElement>('[data-role="market"]');
     marketEl?.classList.toggle("hidden", slotKey !== "market");
+    this.syncMarketPane(slotKey === "market");
     if (slotKey === "market") this.renderMarket();
     const drillEl = this.panel.querySelector<HTMLElement>('[data-role="drill-tactics"]');
     drillEl?.classList.toggle("hidden", slotKey !== "drill_ground");
@@ -553,6 +626,7 @@ export class MainCityBuildingPanel {
     if (slotKey === "smithy" || slotKey === "stable") this.renderEquipment();
     const storeEl = this.panel.querySelector<HTMLElement>('[data-role="storehouse"]');
     storeEl?.classList.toggle("hidden", slotKey !== "warehouse");
+    this.syncWarehousePane(slotKey === "warehouse");
     if (slotKey === "warehouse") this.renderStorehouse();
     if (demolishBtn) {
       demolishBtn.classList.toggle("hidden", level <= 0);
@@ -677,9 +751,18 @@ export class MainCityBuildingPanel {
     }
   }
 
-  setMarket(view: MarketView | null): void {
+  setMarket(view: MarketView | null): string {
+    const initialisePrice = !this.market && !!view;
+    const arrived = !!view && this.market?.deliveries?.some(delivery => (delivery.deliver_at_ms ?? 0) > 0 &&
+      !view.deliveries?.some(active => active.offer_id === delivery.offer_id));
     this.market = view;
+    if (initialisePrice) this.setDefaultOfferPrice();
     this.renderMarket();
+    return arrived ? "商队货物已入库" : "";
+  }
+
+  updateMarketBalance(wallet?: ResourceWallet, gold?: number): void {
+    if (this.market) this.setMarket({ ...this.market, wallet: wallet ?? this.market.wallet, gold: gold ?? this.market.gold });
   }
 
   setStorehouse(view: StorehouseView | null): void {
@@ -1027,62 +1110,244 @@ export class MainCityBuildingPanel {
     }
   }
 
+  private syncMarketPane(show: boolean): void {
+    this.panel.querySelector<HTMLElement>('[data-role="market-view-switch"]')!.hidden = !show;
+    if (show) this.panel.dataset.marketView = this.marketPane;
+    else delete this.panel.dataset.marketView;
+    for (const tab of this.panel.querySelectorAll<HTMLButtonElement>("[data-market-tab]")) {
+      tab.setAttribute("aria-pressed", String(tab.dataset.marketTab === this.marketPane));
+    }
+    for (const pane of this.panel.querySelectorAll<HTMLElement>("[data-market-pane]")) {
+      pane.hidden = pane.dataset.marketPane !== this.marketPane;
+    }
+  }
+
+  onRefreshMarket?: () => void;
+  onRefreshStorehouse?: () => void;
+
+  setMarketFeedback(busy: boolean, message: string, error = false): void {
+    this.marketBusy = busy;
+    const feedback = this.panel.querySelector<HTMLElement>('[data-role="market-feedback"]')!;
+    feedback.textContent = message;
+    feedback.dataset.error = String(error);
+    this.renderMarket();
+  }
+
+  setStorehouseFeedback(message: string, error = false): void {
+    const feedback = this.panel.querySelector<HTMLElement>('[data-role="storehouse-feedback"]')!;
+    feedback.textContent = message;
+    feedback.dataset.error = String(error);
+  }
+
+  private syncWarehousePane(show: boolean): void {
+    const switcher = this.panel.querySelector<HTMLElement>('[data-role="warehouse-view-switch"]')!;
+    switcher.hidden = !show;
+    if (show) this.panel.dataset.warehouseView = this.warehousePane;
+    else delete this.panel.dataset.warehouseView;
+    for (const tab of switcher.querySelectorAll<HTMLButtonElement>("[data-warehouse-tab]")) {
+      tab.setAttribute("aria-pressed", String(tab.dataset.warehouseTab === this.warehousePane));
+    }
+  }
+
+  needsStorehouseRefresh(): boolean {
+    if (!this.isOpen() || this.selectedSlotKey !== "warehouse" || !this.storehouse?.wallet) return false;
+    const wallet = this.wallet();
+    return MARKET_RESOURCES.some(([key]) => (wallet?.[key] ?? 0) !== (this.storehouse?.wallet?.[key] ?? 0)) ||
+      (this.buildingForSlot("warehouse")?.level ?? 0) !== (this.storehouse.level ?? 0);
+  }
+
+  private marketInput<T extends HTMLInputElement | HTMLSelectElement>(field: string): T {
+    return this.panel.querySelector<T>(`[data-field="${field}"]`)!;
+  }
+
+  private marketText(role: string, value: string): void {
+    const text = this.panel.querySelector(`[data-role="${role}"]`)!;
+    if (text.textContent !== value) text.textContent = value;
+  }
+
+  private marketPrice(resource: number): number {
+    return this.market?.resource_quotes?.find(quote => quote.resource_type === resource)?.merchant_price_milli ??
+      this.market?.resource_prices_milli?.[resource] ?? 0;
+  }
+
+  private setDefaultOfferPrice(): void {
+    const resource = Number(this.marketInput("offer-resource").value);
+    const price = this.marketPrice(resource);
+    this.marketInput("offer-price").value = price > 0 ? String(price / 1000) : "";
+  }
+
+  private stockOf(resource: number): number {
+    const key = MARKET_RESOURCES[resource]?.[0];
+    if (!key) return 0;
+    return this.wallet()?.[key] ?? this.market?.wallet?.[key] ?? 0;
+  }
+
+  private updateMarketDrafts(): void {
+    const m = this.market;
+    const canTrade = !this.marketBusy && (m?.market_level ?? 0) > 0;
+    const marketLevelPending = this.marketBusy && (m?.market_level ?? 0) !== (this.buildingForSlot("market")?.level ?? 0);
+    const gold = m?.gold ?? 0;
+    const amount = readMarketInteger(this.marketInput<HTMLInputElement>("market-amount"));
+    const resource = Number(this.marketInput("market-resource").value);
+    const stock = this.stockOf(resource);
+    const price = this.marketPrice(resource);
+    const isBuy = this.merchantDirection === "buy";
+    const totalMilli = amount * price;
+    const total = price && amount && Number.isSafeInteger(totalMilli)
+      ? (isBuy ? Math.ceil(totalMilli / 1000) : Math.floor(totalMilli / 1000)) : null;
+    const limit = m?.merchant_gold_limit ?? 0;
+    let problem = "";
+    if (marketLevelPending) problem = "";
+    else if (m && !m.market_level) problem = "建成市场后可交易";
+    else if (!price) problem = "正在读取报价";
+    else if (!amount) problem = "请输入正整数数量";
+    else if (total === null) problem = "数量超出允许范围";
+    else if (total === 0) problem = "数量太少，卖出所得不足 1 金";
+    else if (limit > 0 && total > limit) problem = `单笔交易上限 ${marketNumber(limit)} 金`;
+    else if (isBuy && total > gold) problem = `还差 ${marketNumber(total - gold)} 金`;
+    else if (!isBuy && amount > stock) problem = `库存还差 ${marketNumber(amount - stock)}`;
+    this.marketText("merchant-unit-price", price ? `${marketNumber(price / 1000)} 金 / 单位` : "—");
+    this.marketText("merchant-stock", m ? marketNumber(stock) : "—");
+    this.marketText("merchant-total-label", isBuy ? "应付黄金" : "可得黄金");
+    this.marketText("merchant-total", total === null ? "—" : `${marketNumber(total)} 金`);
+    this.marketText("merchant-problem", problem);
+    for (const mode of ["buy", "sell"] as const) {
+      const choice = this.panel.querySelector<HTMLButtonElement>(`[data-merchant-mode="${mode}"]`)!;
+      choice.setAttribute("aria-pressed", String(this.merchantDirection === mode));
+      const submit = this.panel.querySelector<HTMLButtonElement>(`[data-action="${mode}-merchant"]`)!;
+      submit.hidden = mode !== this.merchantDirection;
+      submit.disabled = submit.hidden || !canTrade || !!problem;
+    }
+
+    const offerResource = Number(this.marketInput("offer-resource").value);
+    const offerAmount = readMarketInteger(this.marketInput<HTMLInputElement>("offer-amount"));
+    const priceInput = this.marketInput<HTMLInputElement>("offer-price");
+    const offerPrice = priceInput.value && priceInput.validity.valid ? Math.round(priceInput.valueAsNumber * 1000) : 0;
+    const quote = m?.resource_quotes?.find(item => item.resource_type === offerResource);
+    const minPrice = quote?.min_offer_price_milli ?? 0;
+    const maxPrice = quote?.max_offer_price_milli ?? 0;
+    const maxAmount = m?.max_listing_amount ?? 0;
+    const offerStock = this.stockOf(offerResource);
+    const capacity = m?.listing_capacity ?? 0;
+    let offerProblem = "";
+    if (marketLevelPending) offerProblem = "";
+    else if (m && !m.market_level) offerProblem = "建成市场后可挂单";
+    else if (capacity > 0 && (m?.own_offers?.length ?? 0) >= capacity) offerProblem = "挂单名额已满";
+    else if (!offerAmount || !offerPrice) offerProblem = "请输入出售数量和最多三位小数的单价";
+    else if (maxAmount > 0 && offerAmount > maxAmount) offerProblem = `单笔最多挂出 ${marketNumber(maxAmount)} 单位`;
+    else if (offerAmount > offerStock) offerProblem = `库存还差 ${marketNumber(offerAmount - offerStock)}`;
+    else if (minPrice > 0 && (offerPrice < minPrice || offerPrice > maxPrice)) offerProblem = "单价超出允许范围";
+    this.marketText("offer-price-range", minPrice > 0 ? `${marketNumber(minPrice / 1000)}–${marketNumber(maxPrice / 1000)} 金` : "—");
+    const offerTotal = offerAmount * offerPrice;
+    this.marketText("offer-proceeds", offerAmount && offerPrice && Number.isSafeInteger(offerTotal)
+      ? `${marketNumber(Math.ceil(offerTotal / 1000))} 金` : "—");
+    this.marketText("offer-problem", offerProblem);
+    this.panel.querySelector<HTMLButtonElement>('[data-action="create-offer"]')!.disabled = !canTrade || !!offerProblem;
+  }
+
   private renderMarket(): void {
     const section = this.panel?.querySelector<HTMLElement>('[data-role="market"]');
     if (!section || section.classList.contains("hidden")) return;
-    const status = section.querySelector<HTMLElement>('[data-role="market-status"]');
-    const offersStatus = section.querySelector<HTMLElement>('[data-role="market-offers-status"]');
-    const offers = section.querySelector<HTMLElement>('[data-role="market-offers"]');
-    const own = section.querySelector<HTMLElement>('[data-role="market-own"]');
-    const deliveries = section.querySelector<HTMLElement>('[data-role="market-deliveries"]');
-    if (!status || !offersStatus || !offers || !own || !deliveries) return;
     const m = this.market;
-    if (!m) {
-      status.textContent = "市场数据加载中";
-      offersStatus.textContent = "";
-      offers.innerHTML = "";
-      own.innerHTML = "";
-      deliveries.innerHTML = "";
-      return;
+    this.marketText("market-status", m ? `黄金 ${marketNumber(m.gold ?? 0)}` : "市场报价待同步");
+    section.querySelector<HTMLButtonElement>('[data-action="refresh-market"]')!.disabled = this.marketBusy;
+    const listingCount = m?.own_offers?.length ?? 0;
+    const deliveryCount = m?.deliveries?.length ?? 0;
+    this.syncMarketCapacity("listing", "挂单", listingCount, m?.listing_capacity ?? 0);
+    this.syncMarketCapacity("caravan", "商队", deliveryCount, m?.caravan_capacity ?? 0);
+    const filter = this.marketInput("offer-filter").value;
+    const previous = this.lastMarketLists;
+    if (previous?.view !== m || previous.filter !== filter || previous.busy !== this.marketBusy) {
+      this.lastMarketLists = { view: m, filter, busy: this.marketBusy };
+      this.renderMarketLists(m, filter);
     }
-    status.textContent = `市场 Lv${m.market_level ?? 0} · 挂单 ${m.own_offers?.length ?? 0}/${m.listing_capacity ?? 0}` +
-      ` · 商队 ${m.deliveries?.length ?? 0}/${m.caravan_capacity ?? 0} · 金币 ${m.gold ?? 0}`;
-    offersStatus.textContent = `可见挂单 ${m.offers?.length ?? 0} 条 · 单笔上限 ${m.max_listing_amount ?? 0}`;
-    offers.innerHTML = "";
-    for (const offer of m.offers ?? []) {
-      const row = document.createElement("div");
-      row.className = "market-offer-row";
-      row.textContent = `${offer.seller_name ?? "玩家"} · ${this.resourceName(offer.resource_type)}×${offer.amount ?? 0}` +
-        ` · ${((offer.price_milli ?? 0) / 1000).toFixed(2)} 金/单位 · 总价 ${offer.gold_total ?? 0}` +
-        ` · 距离 ${offer.distance ?? 0} · 运输 ${offer.deliver_seconds ?? 0}s `;
-      const buy = document.createElement("button");
-      buy.type = "button";
-      buy.dataset.action = "buy-offer";
-      buy.dataset.offerId = String(offer.offer_id ?? 0);
-      buy.textContent = "买入";
-      row.appendChild(buy);
-      offers.appendChild(row);
+    this.updateMarketDrafts();
+    this.updateMarketDeliveries(Date.now(), false);
+  }
+
+  private renderMarketLists(m: MarketView | null, filter: string): void {
+    const offers = (m?.offers ?? []).filter(offer => !filter || Number(filter) === offer.resource_type);
+    const pending = m?.deliveries ?? [];
+    this.renderMarketRows("market-offers", offers, "暂无符合条件的挂单", offer => this.marketOfferRow(offer, false));
+    this.renderMarketRows("market-own", m?.own_offers ?? [], "暂无自己的挂单", offer => this.marketOfferRow(offer, true));
+    this.renderMarketRows("market-deliveries", pending, "暂无在途商队", delivery => {
+      const row = document.createElement("article");
+      row.className = "market-delivery";
+      row.dataset.deliveryId = String(delivery.offer_id ?? 0);
+      row.innerHTML = '<strong></strong><span></span><progress max="100" aria-label="商队运输进度"></progress>';
+      row.querySelector("strong")!.textContent = `${this.resourceName(delivery.resource_type)} ×${marketNumber(delivery.amount ?? 0)}`;
+      return row;
+    });
+  }
+
+  private renderMarketRows<T>(role: string, rows: T[], empty: string, render: (row: T) => HTMLElement): void {
+    const list = this.panel.querySelector<HTMLElement>(`[data-role="${role}"]`)!;
+    const previous = list.ownerDocument.activeElement as HTMLButtonElement | null;
+    if (rows.length) list.replaceChildren(...rows.map(render));
+    else {
+      const p = document.createElement("p");
+      p.className = "market-empty";
+      p.textContent = this.market ? empty : "暂无市场数据";
+      list.replaceChildren(p);
     }
-    own.innerHTML = "";
-    for (const offer of m.own_offers ?? []) {
-      const row = document.createElement("div");
-      row.className = "market-offer-row";
-      row.textContent = `${this.resourceName(offer.resource_type)}×${offer.amount ?? 0} · 总价 ${offer.gold_total ?? 0} `;
-      const cancel = document.createElement("button");
-      cancel.type = "button";
-      cancel.dataset.action = "cancel-offer";
-      cancel.dataset.offerId = String(offer.offer_id ?? 0);
-      cancel.textContent = "取消";
-      row.appendChild(cancel);
-      own.appendChild(row);
+    if (previous?.dataset.offerId && !previous.isConnected) {
+      for (const next of list.querySelectorAll("button")) {
+        if (next.dataset.offerId === previous.dataset.offerId) next.focus({ preventScroll: true });
+      }
     }
-    deliveries.innerHTML = "";
-    for (const d of m.deliveries ?? []) {
-      const row = document.createElement("div");
-      row.className = "market-offer-row";
-      row.textContent = `${this.resourceName(d.resource_type)}×${d.amount ?? 0} · 预计 ${new Date(d.deliver_at_ms ?? 0).toLocaleTimeString()} 到达`;
-      deliveries.appendChild(row);
+  }
+
+  private marketOfferRow(offer: MarketOfferRow, own: boolean): HTMLElement {
+    const row = document.createElement("article");
+    row.className = "market-offer-row";
+    row.innerHTML = '<div><strong></strong><small></small></div><div><b></b><button type="button"></button></div>';
+    row.querySelector("strong")!.textContent = `${this.resourceName(offer.resource_type)} ×${marketNumber(offer.amount ?? 0)}`;
+    const price = `${marketNumber((offer.price_milli ?? 0) / 1000)} 金 / 单位`;
+    row.querySelector("small")!.textContent = own ?
+      [price, offer.range_hours ? `可见运距 ${offer.range_hours} 小时` : ""].filter(Boolean).join(" · ") :
+      `${offer.seller_name || "玩家"} · ${price} · 运输 ${formatUpgradeDurationSec(offer.deliver_seconds ?? 0)}`;
+    const cost = offer.gold_total ?? 0;
+    row.querySelector("b")!.textContent = `${marketNumber(cost)} 金`;
+    const button = row.querySelector("button")!;
+    button.dataset.action = own ? "cancel-offer" : "buy-offer";
+    button.dataset.offerId = String(offer.offer_id ?? 0);
+    const shortage = Math.max(0, cost - (this.market?.gold ?? 0));
+    const full = (this.market?.deliveries?.length ?? 0) >= (this.market?.caravan_capacity ?? 0);
+    button.textContent = own ? "撤下" : shortage ? `差 ${marketNumber(shortage)} 金` : full ? "商队已满" : "买入";
+    button.disabled = this.marketBusy || !offer.offer_id || (!own && (!!shortage || full || !(this.market?.market_level ?? 0)));
+    return row;
+  }
+
+  private syncMarketCapacity(key: string, label: string, used: number, cap: number): void {
+    this.marketText(`market-${key}-count`, `${label} ${used} / ${cap}`);
+    const bar = this.panel.querySelector<HTMLProgressElement>(`[data-role="market-${key}-capacity"]`)!;
+    bar.hidden = cap <= 0;
+    bar.max = Math.max(1, cap);
+    bar.value = used;
+  }
+
+  updateMarketDeliveries(now = Date.now(), checkDue = true): boolean {
+    if (!this.isOpen() || this.selectedSlotKey !== "market" || !this.market) return false;
+    const deliveries = this.market.deliveries ?? [];
+    let due = false;
+    for (const row of this.panel.querySelectorAll<HTMLElement>("[data-delivery-id]")) {
+      const delivery = deliveries.find(item => item.offer_id === Number(row.dataset.deliveryId));
+      const start = delivery?.started_at_ms ?? 0;
+      const finish = delivery?.deliver_at_ms ?? 0;
+      const arrived = finish > 0 && now >= finish;
+      due ||= arrived;
+      const meter = row.querySelector("progress")!;
+      const value = arrived ? 100 : start > 0 && finish > start ?
+        Math.floor(Math.max(0, (now - start) * 100 / (finish - start))) : null;
+      if (value === null) meter.removeAttribute("value");
+      else if (meter.value !== value || !meter.hasAttribute("value")) meter.value = value;
+      const status = arrived ? "已到达 · 正在入库" : formatUpgradeRemaining(finish, now) || "待同步";
+      const line = value === null ? status : `${status} · ${value}%`;
+      if (row.querySelector("span")!.textContent !== line) row.querySelector("span")!.textContent = line;
     }
+    if (!checkDue || !due || this.marketBusy || now < this.nextDeliveryRefresh) return false;
+    this.nextDeliveryRefresh = now + 5000;
+    return true;
   }
 
   private renderEquipment(): void {
@@ -1157,13 +1422,39 @@ export class MainCityBuildingPanel {
     const status = section.querySelector<HTMLElement>('[data-role="storehouse-status"]');
     if (!status) return;
     const s = this.storehouse;
+    const limits = section.querySelector<HTMLElement>('[data-role="storehouse-capacity"]')!;
+    const list = section.querySelector('[data-role="storehouse-resources"]')!;
     if (!s) {
-      status.textContent = "仓库数据加载中";
+      status.textContent = "仓库数据待同步";
+      limits.hidden = true;
+      list.replaceChildren();
       return;
     }
-    const p = s.protected_amount ?? {};
-    status.textContent = `仓库 Lv${s.level ?? 0} · 容量加成 ${s.capacity_bonus ?? 0} · 保护 ${s.protection_percent ?? 0}%` +
-      ` · 受保护 粮${p.food ?? 0} 木${p.wood ?? 0} 石${p.stone ?? 0} 铁${p.iron ?? 0}`;
+    status.textContent = (s.level ? `仓库 ${s.level} 级` : "仓库未建造") + ` · 保护比例 ${s.protection_percent ?? 0}%`;
+    limits.hidden = false;
+    const [limit, bonus] = limits.querySelectorAll("dd");
+    limit.textContent = s.capacity_per_resource ? marketNumber(s.capacity_per_resource) : "—";
+    bonus.textContent = `+${marketNumber(s.capacity_bonus ?? 0)}`;
+    const stock = s.wallet ?? this.wallet();
+    const resources = MARKET_RESOURCES.map(([key, name]) => {
+      const card = document.createElement("article");
+      card.className = "storehouse-resource";
+      card.dataset.stockResource = key;
+      card.innerHTML = '<div><strong></strong><small></small></div><progress></progress><div><span></span><span></span></div>';
+      const amount = stock?.[key] ?? 0;
+      const protectedAmount = Math.min(amount, s.protected_amount?.[key] ?? 0);
+      card.querySelector("strong")!.textContent = name;
+      card.querySelector("small")!.textContent = `库存 ${marketNumber(amount)}`;
+      const bar = card.querySelector("progress")!;
+      bar.max = Math.max(1, amount);
+      bar.value = protectedAmount;
+      bar.setAttribute("aria-label", `${name}受保护数量`);
+      const [protectedLabel, remainingLabel] = card.querySelectorAll("span");
+      protectedLabel.textContent = `受保护 ${marketNumber(protectedAmount)}`;
+      remainingLabel.textContent = `未保护 ${marketNumber(amount - protectedAmount)}`;
+      return card;
+    });
+    list.replaceChildren(...resources);
   }
 
   private renderOffices(): void {
@@ -1253,6 +1544,33 @@ export class MainCityBuildingPanel {
 
   private onClick(ev: Event): void {
     const btn = (ev.target as HTMLElement).closest("button");
+    if (btn?.dataset.marketTab) {
+      this.marketPane = btn.dataset.marketTab as MarketPane;
+      this.syncMarketPane(true);
+      resetCenterPanelViewportScroll(this.panel);
+      return;
+    }
+    const warehouseTab = btn?.dataset.warehouseTab;
+    if (warehouseTab === "stock" || warehouseTab === "expand") {
+      this.warehousePane = warehouseTab;
+      this.syncWarehousePane(true);
+      resetCenterPanelViewportScroll(this.panel);
+      return;
+    }
+    const direction = btn?.dataset.merchantMode;
+    if (direction === "buy" || direction === "sell") {
+      this.merchantDirection = direction;
+      this.updateMarketDrafts();
+      return;
+    }
+    if (btn?.dataset.action === "refresh-market") {
+      if (!btn.disabled) this.onRefreshMarket?.();
+      return;
+    }
+    if (btn?.dataset.action === "refresh-storehouse") {
+      this.onRefreshStorehouse?.();
+      return;
+    }
     if (btn?.getAttribute("data-action") === "jump-prerequisite-hall") {
       this.selectSlot("hall");
       return;
@@ -1377,14 +1695,13 @@ export class MainCityBuildingPanel {
     }
     const marketAction = btn?.getAttribute("data-action");
     if (marketAction && ["buy-merchant", "sell-merchant", "create-offer", "cancel-offer", "buy-offer"].includes(marketAction)) {
-      const section = this.panel.querySelector<HTMLElement>('[data-role="market"]');
-      const resourceType = Number(section?.querySelector<HTMLSelectElement>('[data-field="market-resource"]')?.value ?? 0);
-      const merchantAmount = Number(section?.querySelector<HTMLInputElement>('[data-field="market-amount"]')?.value ?? 0);
-      const offerAmount = Number(section?.querySelector<HTMLInputElement>('[data-field="offer-amount"]')?.value ?? 0);
-      const priceMilli = Number(section?.querySelector<HTMLInputElement>('[data-field="offer-price"]')?.value ?? 0);
-      const hours = Number(section?.querySelector<HTMLSelectElement>('[data-field="offer-hours"]')?.value ?? 1);
-      const offerId = Number(btn?.dataset.offerId ?? 0);
-      this.onMarketAction?.(marketAction, resourceType, marketAction === "create-offer" ? offerAmount : merchantAmount, priceMilli, hours, offerId);
+      if (btn?.disabled || this.marketBusy) return;
+      const creating = marketAction === "create-offer";
+      const resource = Number(this.marketInput(creating ? "offer-resource" : "market-resource").value);
+      const amount = readMarketInteger(this.marketInput<HTMLInputElement>(creating ? "offer-amount" : "market-amount"));
+      const price = creating ? Math.round(this.marketInput<HTMLInputElement>("offer-price").valueAsNumber * 1000) : 0;
+      const hours = Number(this.marketInput("offer-hours").value);
+      this.onMarketAction?.(marketAction, resource, amount, price, hours, Number(btn?.dataset.offerId ?? 0));
       return;
     }
     const wallAction = btn?.getAttribute("data-action");
@@ -1434,4 +1751,13 @@ export class MainCityBuildingPanel {
     this.setFormError(null);
     this.onUpgrade(slotKey, preview.buildingCfgId);
   }
+}
+
+function marketNumber(value: number): string {
+  return value.toLocaleString("zh-CN", { maximumFractionDigits: 3 });
+}
+
+function readMarketInteger(input: HTMLInputElement): number {
+  const n = input.valueAsNumber;
+  return input.validity.valid && Number.isSafeInteger(n) && n > 0 ? n : 0;
 }

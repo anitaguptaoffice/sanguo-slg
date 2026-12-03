@@ -24,14 +24,15 @@ const (
 
 // 仓库等级带来的容量加成与四资源保护额度（R2-S6）。
 type StorehouseView struct {
-	state             protoimpl.MessageState `protogen:"open.v1"`
-	Level             int32                  `protobuf:"varint,1,opt,name=level,proto3" json:"level,omitempty"`
-	CapacityBonus     int64                  `protobuf:"varint,2,opt,name=capacity_bonus,json=capacityBonus,proto3" json:"capacity_bonus,omitempty"`
-	ProtectionPercent int32                  `protobuf:"varint,3,opt,name=protection_percent,json=protectionPercent,proto3" json:"protection_percent,omitempty"`
-	ProtectedAmount   *v1.ResourceWallet     `protobuf:"bytes,4,opt,name=protected_amount,json=protectedAmount,proto3" json:"protected_amount,omitempty"`
-	Wallet            *v1.ResourceWallet     `protobuf:"bytes,5,opt,name=wallet,proto3" json:"wallet,omitempty"`
-	unknownFields     protoimpl.UnknownFields
-	sizeCache         protoimpl.SizeCache
+	state               protoimpl.MessageState `protogen:"open.v1"`
+	Level               int32                  `protobuf:"varint,1,opt,name=level,proto3" json:"level,omitempty"`
+	CapacityBonus       int64                  `protobuf:"varint,2,opt,name=capacity_bonus,json=capacityBonus,proto3" json:"capacity_bonus,omitempty"`
+	ProtectionPercent   int32                  `protobuf:"varint,3,opt,name=protection_percent,json=protectionPercent,proto3" json:"protection_percent,omitempty"`
+	ProtectedAmount     *v1.ResourceWallet     `protobuf:"bytes,4,opt,name=protected_amount,json=protectedAmount,proto3" json:"protected_amount,omitempty"`
+	Wallet              *v1.ResourceWallet     `protobuf:"bytes,5,opt,name=wallet,proto3" json:"wallet,omitempty"`
+	CapacityPerResource int64                  `protobuf:"varint,6,opt,name=capacity_per_resource,json=capacityPerResource,proto3" json:"capacity_per_resource,omitempty"`
+	unknownFields       protoimpl.UnknownFields
+	sizeCache           protoimpl.SizeCache
 }
 
 func (x *StorehouseView) Reset() {
@@ -97,6 +98,13 @@ func (x *StorehouseView) GetWallet() *v1.ResourceWallet {
 		return x.Wallet
 	}
 	return nil
+}
+
+func (x *StorehouseView) GetCapacityPerResource() int64 {
+	if x != nil {
+		return x.CapacityPerResource
+	}
+	return 0
 }
 
 // route: domestic.v1.GetStorehouse
@@ -188,7 +196,7 @@ func (x *GetStorehouseResponse) GetStorehouse() *StorehouseView {
 	return nil
 }
 
-// 同服玩家挂单。price_milli 表示每单位资源的千金币价格（1000 = 1 金币）。
+// Price is expressed in thousandths of one gold per unit.
 type MarketOfferView struct {
 	state          protoimpl.MessageState `protogen:"open.v1"`
 	OfferId        int64                  `protobuf:"varint,1,opt,name=offer_id,json=offerId,proto3" json:"offer_id,omitempty"`
@@ -201,6 +209,7 @@ type MarketOfferView struct {
 	Distance       int32                  `protobuf:"varint,8,opt,name=distance,proto3" json:"distance,omitempty"`
 	DeliverSeconds int64                  `protobuf:"varint,9,opt,name=deliver_seconds,json=deliverSeconds,proto3" json:"deliver_seconds,omitempty"`
 	Own            bool                   `protobuf:"varint,10,opt,name=own,proto3" json:"own,omitempty"`
+	RangeHours     int32                  `protobuf:"varint,11,opt,name=range_hours,json=rangeHours,proto3" json:"range_hours,omitempty"`
 	unknownFields  protoimpl.UnknownFields
 	sizeCache      protoimpl.SizeCache
 }
@@ -305,6 +314,13 @@ func (x *MarketOfferView) GetOwn() bool {
 	return false
 }
 
+func (x *MarketOfferView) GetRangeHours() int32 {
+	if x != nil {
+		return x.RangeHours
+	}
+	return 0
+}
+
 type MarketDeliveryView struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	OfferId       int64                  `protobuf:"varint,1,opt,name=offer_id,json=offerId,proto3" json:"offer_id,omitempty"`
@@ -313,6 +329,7 @@ type MarketDeliveryView struct {
 	Amount        int64                  `protobuf:"varint,4,opt,name=amount,proto3" json:"amount,omitempty"`
 	GoldTotal     int64                  `protobuf:"varint,5,opt,name=gold_total,json=goldTotal,proto3" json:"gold_total,omitempty"`
 	DeliverAtMs   int64                  `protobuf:"varint,6,opt,name=deliver_at_ms,json=deliverAtMs,proto3" json:"deliver_at_ms,omitempty"`
+	StartedAtMs   int64                  `protobuf:"varint,7,opt,name=started_at_ms,json=startedAtMs,proto3" json:"started_at_ms,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -389,6 +406,81 @@ func (x *MarketDeliveryView) GetDeliverAtMs() int64 {
 	return 0
 }
 
+func (x *MarketDeliveryView) GetStartedAtMs() int64 {
+	if x != nil {
+		return x.StartedAtMs
+	}
+	return 0
+}
+
+type MarketResourceQuote struct {
+	state              protoimpl.MessageState `protogen:"open.v1"`
+	ResourceType       int32                  `protobuf:"varint,1,opt,name=resource_type,json=resourceType,proto3" json:"resource_type,omitempty"`
+	MerchantPriceMilli int64                  `protobuf:"varint,2,opt,name=merchant_price_milli,json=merchantPriceMilli,proto3" json:"merchant_price_milli,omitempty"`
+	MinOfferPriceMilli int64                  `protobuf:"varint,3,opt,name=min_offer_price_milli,json=minOfferPriceMilli,proto3" json:"min_offer_price_milli,omitempty"`
+	MaxOfferPriceMilli int64                  `protobuf:"varint,4,opt,name=max_offer_price_milli,json=maxOfferPriceMilli,proto3" json:"max_offer_price_milli,omitempty"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
+}
+
+func (x *MarketResourceQuote) Reset() {
+	*x = MarketResourceQuote{}
+	mi := &file_sanguo_domestic_v1_market_proto_msgTypes[5]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *MarketResourceQuote) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*MarketResourceQuote) ProtoMessage() {}
+
+func (x *MarketResourceQuote) ProtoReflect() protoreflect.Message {
+	mi := &file_sanguo_domestic_v1_market_proto_msgTypes[5]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use MarketResourceQuote.ProtoReflect.Descriptor instead.
+func (*MarketResourceQuote) Descriptor() ([]byte, []int) {
+	return file_sanguo_domestic_v1_market_proto_rawDescGZIP(), []int{5}
+}
+
+func (x *MarketResourceQuote) GetResourceType() int32 {
+	if x != nil {
+		return x.ResourceType
+	}
+	return 0
+}
+
+func (x *MarketResourceQuote) GetMerchantPriceMilli() int64 {
+	if x != nil {
+		return x.MerchantPriceMilli
+	}
+	return 0
+}
+
+func (x *MarketResourceQuote) GetMinOfferPriceMilli() int64 {
+	if x != nil {
+		return x.MinOfferPriceMilli
+	}
+	return 0
+}
+
+func (x *MarketResourceQuote) GetMaxOfferPriceMilli() int64 {
+	if x != nil {
+		return x.MaxOfferPriceMilli
+	}
+	return 0
+}
+
 // route: domestic.v1.GetMarket
 type GetMarketRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -399,7 +491,7 @@ type GetMarketRequest struct {
 
 func (x *GetMarketRequest) Reset() {
 	*x = GetMarketRequest{}
-	mi := &file_sanguo_domestic_v1_market_proto_msgTypes[5]
+	mi := &file_sanguo_domestic_v1_market_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -411,7 +503,7 @@ func (x *GetMarketRequest) String() string {
 func (*GetMarketRequest) ProtoMessage() {}
 
 func (x *GetMarketRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_sanguo_domestic_v1_market_proto_msgTypes[5]
+	mi := &file_sanguo_domestic_v1_market_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -424,7 +516,7 @@ func (x *GetMarketRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetMarketRequest.ProtoReflect.Descriptor instead.
 func (*GetMarketRequest) Descriptor() ([]byte, []int) {
-	return file_sanguo_domestic_v1_market_proto_rawDescGZIP(), []int{5}
+	return file_sanguo_domestic_v1_market_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *GetMarketRequest) GetCityId() int64 {
@@ -446,13 +538,15 @@ type GetMarketResponse struct {
 	Wallet              *v1.ResourceWallet     `protobuf:"bytes,8,opt,name=wallet,proto3" json:"wallet,omitempty"`
 	MaxListingAmount    int64                  `protobuf:"varint,9,opt,name=max_listing_amount,json=maxListingAmount,proto3" json:"max_listing_amount,omitempty"`
 	ResourcePricesMilli []int64                `protobuf:"varint,10,rep,packed,name=resource_prices_milli,json=resourcePricesMilli,proto3" json:"resource_prices_milli,omitempty"`
+	ResourceQuotes      []*MarketResourceQuote `protobuf:"bytes,11,rep,name=resource_quotes,json=resourceQuotes,proto3" json:"resource_quotes,omitempty"`
+	MerchantGoldLimit   int64                  `protobuf:"varint,12,opt,name=merchant_gold_limit,json=merchantGoldLimit,proto3" json:"merchant_gold_limit,omitempty"`
 	unknownFields       protoimpl.UnknownFields
 	sizeCache           protoimpl.SizeCache
 }
 
 func (x *GetMarketResponse) Reset() {
 	*x = GetMarketResponse{}
-	mi := &file_sanguo_domestic_v1_market_proto_msgTypes[6]
+	mi := &file_sanguo_domestic_v1_market_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -464,7 +558,7 @@ func (x *GetMarketResponse) String() string {
 func (*GetMarketResponse) ProtoMessage() {}
 
 func (x *GetMarketResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_sanguo_domestic_v1_market_proto_msgTypes[6]
+	mi := &file_sanguo_domestic_v1_market_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -477,7 +571,7 @@ func (x *GetMarketResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetMarketResponse.ProtoReflect.Descriptor instead.
 func (*GetMarketResponse) Descriptor() ([]byte, []int) {
-	return file_sanguo_domestic_v1_market_proto_rawDescGZIP(), []int{6}
+	return file_sanguo_domestic_v1_market_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *GetMarketResponse) GetMarketLevel() int32 {
@@ -550,6 +644,20 @@ func (x *GetMarketResponse) GetResourcePricesMilli() []int64 {
 	return nil
 }
 
+func (x *GetMarketResponse) GetResourceQuotes() []*MarketResourceQuote {
+	if x != nil {
+		return x.ResourceQuotes
+	}
+	return nil
+}
+
+func (x *GetMarketResponse) GetMerchantGoldLimit() int64 {
+	if x != nil {
+		return x.MerchantGoldLimit
+	}
+	return 0
+}
+
 // route: domestic.v1.BuyFromMerchant
 type BuyFromMerchantRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -562,7 +670,7 @@ type BuyFromMerchantRequest struct {
 
 func (x *BuyFromMerchantRequest) Reset() {
 	*x = BuyFromMerchantRequest{}
-	mi := &file_sanguo_domestic_v1_market_proto_msgTypes[7]
+	mi := &file_sanguo_domestic_v1_market_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -574,7 +682,7 @@ func (x *BuyFromMerchantRequest) String() string {
 func (*BuyFromMerchantRequest) ProtoMessage() {}
 
 func (x *BuyFromMerchantRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_sanguo_domestic_v1_market_proto_msgTypes[7]
+	mi := &file_sanguo_domestic_v1_market_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -587,7 +695,7 @@ func (x *BuyFromMerchantRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BuyFromMerchantRequest.ProtoReflect.Descriptor instead.
 func (*BuyFromMerchantRequest) Descriptor() ([]byte, []int) {
-	return file_sanguo_domestic_v1_market_proto_rawDescGZIP(), []int{7}
+	return file_sanguo_domestic_v1_market_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *BuyFromMerchantRequest) GetCityId() int64 {
@@ -622,7 +730,7 @@ type BuyFromMerchantResponse struct {
 
 func (x *BuyFromMerchantResponse) Reset() {
 	*x = BuyFromMerchantResponse{}
-	mi := &file_sanguo_domestic_v1_market_proto_msgTypes[8]
+	mi := &file_sanguo_domestic_v1_market_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -634,7 +742,7 @@ func (x *BuyFromMerchantResponse) String() string {
 func (*BuyFromMerchantResponse) ProtoMessage() {}
 
 func (x *BuyFromMerchantResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_sanguo_domestic_v1_market_proto_msgTypes[8]
+	mi := &file_sanguo_domestic_v1_market_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -647,7 +755,7 @@ func (x *BuyFromMerchantResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BuyFromMerchantResponse.ProtoReflect.Descriptor instead.
 func (*BuyFromMerchantResponse) Descriptor() ([]byte, []int) {
-	return file_sanguo_domestic_v1_market_proto_rawDescGZIP(), []int{8}
+	return file_sanguo_domestic_v1_market_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *BuyFromMerchantResponse) GetGold() int64 {
@@ -683,7 +791,7 @@ type SellToMerchantRequest struct {
 
 func (x *SellToMerchantRequest) Reset() {
 	*x = SellToMerchantRequest{}
-	mi := &file_sanguo_domestic_v1_market_proto_msgTypes[9]
+	mi := &file_sanguo_domestic_v1_market_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -695,7 +803,7 @@ func (x *SellToMerchantRequest) String() string {
 func (*SellToMerchantRequest) ProtoMessage() {}
 
 func (x *SellToMerchantRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_sanguo_domestic_v1_market_proto_msgTypes[9]
+	mi := &file_sanguo_domestic_v1_market_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -708,7 +816,7 @@ func (x *SellToMerchantRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SellToMerchantRequest.ProtoReflect.Descriptor instead.
 func (*SellToMerchantRequest) Descriptor() ([]byte, []int) {
-	return file_sanguo_domestic_v1_market_proto_rawDescGZIP(), []int{9}
+	return file_sanguo_domestic_v1_market_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *SellToMerchantRequest) GetCityId() int64 {
@@ -743,7 +851,7 @@ type SellToMerchantResponse struct {
 
 func (x *SellToMerchantResponse) Reset() {
 	*x = SellToMerchantResponse{}
-	mi := &file_sanguo_domestic_v1_market_proto_msgTypes[10]
+	mi := &file_sanguo_domestic_v1_market_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -755,7 +863,7 @@ func (x *SellToMerchantResponse) String() string {
 func (*SellToMerchantResponse) ProtoMessage() {}
 
 func (x *SellToMerchantResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_sanguo_domestic_v1_market_proto_msgTypes[10]
+	mi := &file_sanguo_domestic_v1_market_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -768,7 +876,7 @@ func (x *SellToMerchantResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SellToMerchantResponse.ProtoReflect.Descriptor instead.
 func (*SellToMerchantResponse) Descriptor() ([]byte, []int) {
-	return file_sanguo_domestic_v1_market_proto_rawDescGZIP(), []int{10}
+	return file_sanguo_domestic_v1_market_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *SellToMerchantResponse) GetGold() int64 {
@@ -807,7 +915,7 @@ type CreateMarketOfferRequest struct {
 
 func (x *CreateMarketOfferRequest) Reset() {
 	*x = CreateMarketOfferRequest{}
-	mi := &file_sanguo_domestic_v1_market_proto_msgTypes[11]
+	mi := &file_sanguo_domestic_v1_market_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -819,7 +927,7 @@ func (x *CreateMarketOfferRequest) String() string {
 func (*CreateMarketOfferRequest) ProtoMessage() {}
 
 func (x *CreateMarketOfferRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_sanguo_domestic_v1_market_proto_msgTypes[11]
+	mi := &file_sanguo_domestic_v1_market_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -832,7 +940,7 @@ func (x *CreateMarketOfferRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateMarketOfferRequest.ProtoReflect.Descriptor instead.
 func (*CreateMarketOfferRequest) Descriptor() ([]byte, []int) {
-	return file_sanguo_domestic_v1_market_proto_rawDescGZIP(), []int{11}
+	return file_sanguo_domestic_v1_market_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *CreateMarketOfferRequest) GetCityId() int64 {
@@ -881,7 +989,7 @@ type CreateMarketOfferResponse struct {
 
 func (x *CreateMarketOfferResponse) Reset() {
 	*x = CreateMarketOfferResponse{}
-	mi := &file_sanguo_domestic_v1_market_proto_msgTypes[12]
+	mi := &file_sanguo_domestic_v1_market_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -893,7 +1001,7 @@ func (x *CreateMarketOfferResponse) String() string {
 func (*CreateMarketOfferResponse) ProtoMessage() {}
 
 func (x *CreateMarketOfferResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_sanguo_domestic_v1_market_proto_msgTypes[12]
+	mi := &file_sanguo_domestic_v1_market_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -906,7 +1014,7 @@ func (x *CreateMarketOfferResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateMarketOfferResponse.ProtoReflect.Descriptor instead.
 func (*CreateMarketOfferResponse) Descriptor() ([]byte, []int) {
-	return file_sanguo_domestic_v1_market_proto_rawDescGZIP(), []int{12}
+	return file_sanguo_domestic_v1_market_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *CreateMarketOfferResponse) GetOffer() *MarketOfferView {
@@ -941,7 +1049,7 @@ type CancelMarketOfferRequest struct {
 
 func (x *CancelMarketOfferRequest) Reset() {
 	*x = CancelMarketOfferRequest{}
-	mi := &file_sanguo_domestic_v1_market_proto_msgTypes[13]
+	mi := &file_sanguo_domestic_v1_market_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -953,7 +1061,7 @@ func (x *CancelMarketOfferRequest) String() string {
 func (*CancelMarketOfferRequest) ProtoMessage() {}
 
 func (x *CancelMarketOfferRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_sanguo_domestic_v1_market_proto_msgTypes[13]
+	mi := &file_sanguo_domestic_v1_market_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -966,7 +1074,7 @@ func (x *CancelMarketOfferRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CancelMarketOfferRequest.ProtoReflect.Descriptor instead.
 func (*CancelMarketOfferRequest) Descriptor() ([]byte, []int) {
-	return file_sanguo_domestic_v1_market_proto_rawDescGZIP(), []int{13}
+	return file_sanguo_domestic_v1_market_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *CancelMarketOfferRequest) GetCityId() int64 {
@@ -993,7 +1101,7 @@ type CancelMarketOfferResponse struct {
 
 func (x *CancelMarketOfferResponse) Reset() {
 	*x = CancelMarketOfferResponse{}
-	mi := &file_sanguo_domestic_v1_market_proto_msgTypes[14]
+	mi := &file_sanguo_domestic_v1_market_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1005,7 +1113,7 @@ func (x *CancelMarketOfferResponse) String() string {
 func (*CancelMarketOfferResponse) ProtoMessage() {}
 
 func (x *CancelMarketOfferResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_sanguo_domestic_v1_market_proto_msgTypes[14]
+	mi := &file_sanguo_domestic_v1_market_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1018,7 +1126,7 @@ func (x *CancelMarketOfferResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CancelMarketOfferResponse.ProtoReflect.Descriptor instead.
 func (*CancelMarketOfferResponse) Descriptor() ([]byte, []int) {
-	return file_sanguo_domestic_v1_market_proto_rawDescGZIP(), []int{14}
+	return file_sanguo_domestic_v1_market_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *CancelMarketOfferResponse) GetGold() int64 {
@@ -1046,7 +1154,7 @@ type BuyMarketOfferRequest struct {
 
 func (x *BuyMarketOfferRequest) Reset() {
 	*x = BuyMarketOfferRequest{}
-	mi := &file_sanguo_domestic_v1_market_proto_msgTypes[15]
+	mi := &file_sanguo_domestic_v1_market_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1058,7 +1166,7 @@ func (x *BuyMarketOfferRequest) String() string {
 func (*BuyMarketOfferRequest) ProtoMessage() {}
 
 func (x *BuyMarketOfferRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_sanguo_domestic_v1_market_proto_msgTypes[15]
+	mi := &file_sanguo_domestic_v1_market_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1071,7 +1179,7 @@ func (x *BuyMarketOfferRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BuyMarketOfferRequest.ProtoReflect.Descriptor instead.
 func (*BuyMarketOfferRequest) Descriptor() ([]byte, []int) {
-	return file_sanguo_domestic_v1_market_proto_rawDescGZIP(), []int{15}
+	return file_sanguo_domestic_v1_market_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *BuyMarketOfferRequest) GetCityId() int64 {
@@ -1100,7 +1208,7 @@ type BuyMarketOfferResponse struct {
 
 func (x *BuyMarketOfferResponse) Reset() {
 	*x = BuyMarketOfferResponse{}
-	mi := &file_sanguo_domestic_v1_market_proto_msgTypes[16]
+	mi := &file_sanguo_domestic_v1_market_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1112,7 +1220,7 @@ func (x *BuyMarketOfferResponse) String() string {
 func (*BuyMarketOfferResponse) ProtoMessage() {}
 
 func (x *BuyMarketOfferResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_sanguo_domestic_v1_market_proto_msgTypes[16]
+	mi := &file_sanguo_domestic_v1_market_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1125,7 +1233,7 @@ func (x *BuyMarketOfferResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BuyMarketOfferResponse.ProtoReflect.Descriptor instead.
 func (*BuyMarketOfferResponse) Descriptor() ([]byte, []int) {
-	return file_sanguo_domestic_v1_market_proto_rawDescGZIP(), []int{16}
+	return file_sanguo_domestic_v1_market_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *BuyMarketOfferResponse) GetOfferId() int64 {
@@ -1160,19 +1268,20 @@ var File_sanguo_domestic_v1_market_proto protoreflect.FileDescriptor
 
 const file_sanguo_domestic_v1_market_proto_rawDesc = "" +
 	"\n" +
-	"\x1fsanguo/domestic/v1/market.proto\x12\x12sanguo.domestic.v1\x1a\x1csanguo/common/v1/types.proto\"\x83\x02\n" +
+	"\x1fsanguo/domestic/v1/market.proto\x12\x12sanguo.domestic.v1\x1a\x1csanguo/common/v1/types.proto\"\xb7\x02\n" +
 	"\x0eStorehouseView\x12\x14\n" +
 	"\x05level\x18\x01 \x01(\x05R\x05level\x12%\n" +
 	"\x0ecapacity_bonus\x18\x02 \x01(\x03R\rcapacityBonus\x12-\n" +
 	"\x12protection_percent\x18\x03 \x01(\x05R\x11protectionPercent\x12K\n" +
 	"\x10protected_amount\x18\x04 \x01(\v2 .sanguo.common.v1.ResourceWalletR\x0fprotectedAmount\x128\n" +
-	"\x06wallet\x18\x05 \x01(\v2 .sanguo.common.v1.ResourceWalletR\x06wallet\"/\n" +
+	"\x06wallet\x18\x05 \x01(\v2 .sanguo.common.v1.ResourceWalletR\x06wallet\x122\n" +
+	"\x15capacity_per_resource\x18\x06 \x01(\x03R\x13capacityPerResource\"/\n" +
 	"\x14GetStorehouseRequest\x12\x17\n" +
 	"\acity_id\x18\x01 \x01(\x03R\x06cityId\"[\n" +
 	"\x15GetStorehouseResponse\x12B\n" +
 	"\n" +
 	"storehouse\x18\x01 \x01(\v2\".sanguo.domestic.v1.StorehouseViewR\n" +
-	"storehouse\"\xc7\x02\n" +
+	"storehouse\"\xe8\x02\n" +
 	"\x0fMarketOfferView\x12\x19\n" +
 	"\boffer_id\x18\x01 \x01(\x03R\aofferId\x12$\n" +
 	"\x0eseller_city_id\x18\x02 \x01(\x03R\fsellerCityId\x12\x1f\n" +
@@ -1187,7 +1296,9 @@ const file_sanguo_domestic_v1_market_proto_rawDesc = "" +
 	"\bdistance\x18\b \x01(\x05R\bdistance\x12'\n" +
 	"\x0fdeliver_seconds\x18\t \x01(\x03R\x0edeliverSeconds\x12\x10\n" +
 	"\x03own\x18\n" +
-	" \x01(\bR\x03own\"\xd5\x01\n" +
+	" \x01(\bR\x03own\x12\x1f\n" +
+	"\vrange_hours\x18\v \x01(\x05R\n" +
+	"rangeHours\"\xf9\x01\n" +
 	"\x12MarketDeliveryView\x12\x19\n" +
 	"\boffer_id\x18\x01 \x01(\x03R\aofferId\x12$\n" +
 	"\x0eseller_city_id\x18\x02 \x01(\x03R\fsellerCityId\x12#\n" +
@@ -1195,9 +1306,15 @@ const file_sanguo_domestic_v1_market_proto_rawDesc = "" +
 	"\x06amount\x18\x04 \x01(\x03R\x06amount\x12\x1d\n" +
 	"\n" +
 	"gold_total\x18\x05 \x01(\x03R\tgoldTotal\x12\"\n" +
-	"\rdeliver_at_ms\x18\x06 \x01(\x03R\vdeliverAtMs\"+\n" +
+	"\rdeliver_at_ms\x18\x06 \x01(\x03R\vdeliverAtMs\x12\"\n" +
+	"\rstarted_at_ms\x18\a \x01(\x03R\vstartedAtMs\"\xd2\x01\n" +
+	"\x13MarketResourceQuote\x12#\n" +
+	"\rresource_type\x18\x01 \x01(\x05R\fresourceType\x120\n" +
+	"\x14merchant_price_milli\x18\x02 \x01(\x03R\x12merchantPriceMilli\x121\n" +
+	"\x15min_offer_price_milli\x18\x03 \x01(\x03R\x12minOfferPriceMilli\x121\n" +
+	"\x15max_offer_price_milli\x18\x04 \x01(\x03R\x12maxOfferPriceMilli\"+\n" +
 	"\x10GetMarketRequest\x12\x17\n" +
-	"\acity_id\x18\x01 \x01(\x03R\x06cityId\"\x85\x04\n" +
+	"\acity_id\x18\x01 \x01(\x03R\x06cityId\"\x87\x05\n" +
 	"\x11GetMarketResponse\x12!\n" +
 	"\fmarket_level\x18\x01 \x01(\x05R\vmarketLevel\x12)\n" +
 	"\x10listing_capacity\x18\x02 \x01(\x05R\x0flistingCapacity\x12)\n" +
@@ -1212,7 +1329,9 @@ const file_sanguo_domestic_v1_market_proto_rawDesc = "" +
 	"\x06wallet\x18\b \x01(\v2 .sanguo.common.v1.ResourceWalletR\x06wallet\x12,\n" +
 	"\x12max_listing_amount\x18\t \x01(\x03R\x10maxListingAmount\x122\n" +
 	"\x15resource_prices_milli\x18\n" +
-	" \x03(\x03R\x13resourcePricesMilli\"n\n" +
+	" \x03(\x03R\x13resourcePricesMilli\x12P\n" +
+	"\x0fresource_quotes\x18\v \x03(\v2'.sanguo.domestic.v1.MarketResourceQuoteR\x0eresourceQuotes\x12.\n" +
+	"\x13merchant_gold_limit\x18\f \x01(\x03R\x11merchantGoldLimit\"n\n" +
 	"\x16BuyFromMerchantRequest\x12\x17\n" +
 	"\acity_id\x18\x01 \x01(\x03R\x06cityId\x12#\n" +
 	"\rresource_type\x18\x02 \x01(\x05R\fresourceType\x12\x16\n" +
@@ -1268,46 +1387,48 @@ func file_sanguo_domestic_v1_market_proto_rawDescGZIP() []byte {
 	return file_sanguo_domestic_v1_market_proto_rawDescData
 }
 
-var file_sanguo_domestic_v1_market_proto_msgTypes = make([]protoimpl.MessageInfo, 17)
+var file_sanguo_domestic_v1_market_proto_msgTypes = make([]protoimpl.MessageInfo, 18)
 var file_sanguo_domestic_v1_market_proto_goTypes = []any{
 	(*StorehouseView)(nil),            // 0: sanguo.domestic.v1.StorehouseView
 	(*GetStorehouseRequest)(nil),      // 1: sanguo.domestic.v1.GetStorehouseRequest
 	(*GetStorehouseResponse)(nil),     // 2: sanguo.domestic.v1.GetStorehouseResponse
 	(*MarketOfferView)(nil),           // 3: sanguo.domestic.v1.MarketOfferView
 	(*MarketDeliveryView)(nil),        // 4: sanguo.domestic.v1.MarketDeliveryView
-	(*GetMarketRequest)(nil),          // 5: sanguo.domestic.v1.GetMarketRequest
-	(*GetMarketResponse)(nil),         // 6: sanguo.domestic.v1.GetMarketResponse
-	(*BuyFromMerchantRequest)(nil),    // 7: sanguo.domestic.v1.BuyFromMerchantRequest
-	(*BuyFromMerchantResponse)(nil),   // 8: sanguo.domestic.v1.BuyFromMerchantResponse
-	(*SellToMerchantRequest)(nil),     // 9: sanguo.domestic.v1.SellToMerchantRequest
-	(*SellToMerchantResponse)(nil),    // 10: sanguo.domestic.v1.SellToMerchantResponse
-	(*CreateMarketOfferRequest)(nil),  // 11: sanguo.domestic.v1.CreateMarketOfferRequest
-	(*CreateMarketOfferResponse)(nil), // 12: sanguo.domestic.v1.CreateMarketOfferResponse
-	(*CancelMarketOfferRequest)(nil),  // 13: sanguo.domestic.v1.CancelMarketOfferRequest
-	(*CancelMarketOfferResponse)(nil), // 14: sanguo.domestic.v1.CancelMarketOfferResponse
-	(*BuyMarketOfferRequest)(nil),     // 15: sanguo.domestic.v1.BuyMarketOfferRequest
-	(*BuyMarketOfferResponse)(nil),    // 16: sanguo.domestic.v1.BuyMarketOfferResponse
-	(*v1.ResourceWallet)(nil),         // 17: sanguo.common.v1.ResourceWallet
+	(*MarketResourceQuote)(nil),       // 5: sanguo.domestic.v1.MarketResourceQuote
+	(*GetMarketRequest)(nil),          // 6: sanguo.domestic.v1.GetMarketRequest
+	(*GetMarketResponse)(nil),         // 7: sanguo.domestic.v1.GetMarketResponse
+	(*BuyFromMerchantRequest)(nil),    // 8: sanguo.domestic.v1.BuyFromMerchantRequest
+	(*BuyFromMerchantResponse)(nil),   // 9: sanguo.domestic.v1.BuyFromMerchantResponse
+	(*SellToMerchantRequest)(nil),     // 10: sanguo.domestic.v1.SellToMerchantRequest
+	(*SellToMerchantResponse)(nil),    // 11: sanguo.domestic.v1.SellToMerchantResponse
+	(*CreateMarketOfferRequest)(nil),  // 12: sanguo.domestic.v1.CreateMarketOfferRequest
+	(*CreateMarketOfferResponse)(nil), // 13: sanguo.domestic.v1.CreateMarketOfferResponse
+	(*CancelMarketOfferRequest)(nil),  // 14: sanguo.domestic.v1.CancelMarketOfferRequest
+	(*CancelMarketOfferResponse)(nil), // 15: sanguo.domestic.v1.CancelMarketOfferResponse
+	(*BuyMarketOfferRequest)(nil),     // 16: sanguo.domestic.v1.BuyMarketOfferRequest
+	(*BuyMarketOfferResponse)(nil),    // 17: sanguo.domestic.v1.BuyMarketOfferResponse
+	(*v1.ResourceWallet)(nil),         // 18: sanguo.common.v1.ResourceWallet
 }
 var file_sanguo_domestic_v1_market_proto_depIdxs = []int32{
-	17, // 0: sanguo.domestic.v1.StorehouseView.protected_amount:type_name -> sanguo.common.v1.ResourceWallet
-	17, // 1: sanguo.domestic.v1.StorehouseView.wallet:type_name -> sanguo.common.v1.ResourceWallet
+	18, // 0: sanguo.domestic.v1.StorehouseView.protected_amount:type_name -> sanguo.common.v1.ResourceWallet
+	18, // 1: sanguo.domestic.v1.StorehouseView.wallet:type_name -> sanguo.common.v1.ResourceWallet
 	0,  // 2: sanguo.domestic.v1.GetStorehouseResponse.storehouse:type_name -> sanguo.domestic.v1.StorehouseView
 	3,  // 3: sanguo.domestic.v1.GetMarketResponse.offers:type_name -> sanguo.domestic.v1.MarketOfferView
 	3,  // 4: sanguo.domestic.v1.GetMarketResponse.own_offers:type_name -> sanguo.domestic.v1.MarketOfferView
 	4,  // 5: sanguo.domestic.v1.GetMarketResponse.deliveries:type_name -> sanguo.domestic.v1.MarketDeliveryView
-	17, // 6: sanguo.domestic.v1.GetMarketResponse.wallet:type_name -> sanguo.common.v1.ResourceWallet
-	17, // 7: sanguo.domestic.v1.BuyFromMerchantResponse.wallet:type_name -> sanguo.common.v1.ResourceWallet
-	17, // 8: sanguo.domestic.v1.SellToMerchantResponse.wallet:type_name -> sanguo.common.v1.ResourceWallet
-	3,  // 9: sanguo.domestic.v1.CreateMarketOfferResponse.offer:type_name -> sanguo.domestic.v1.MarketOfferView
-	17, // 10: sanguo.domestic.v1.CreateMarketOfferResponse.wallet:type_name -> sanguo.common.v1.ResourceWallet
-	17, // 11: sanguo.domestic.v1.CancelMarketOfferResponse.wallet:type_name -> sanguo.common.v1.ResourceWallet
-	17, // 12: sanguo.domestic.v1.BuyMarketOfferResponse.wallet:type_name -> sanguo.common.v1.ResourceWallet
-	13, // [13:13] is the sub-list for method output_type
-	13, // [13:13] is the sub-list for method input_type
-	13, // [13:13] is the sub-list for extension type_name
-	13, // [13:13] is the sub-list for extension extendee
-	0,  // [0:13] is the sub-list for field type_name
+	18, // 6: sanguo.domestic.v1.GetMarketResponse.wallet:type_name -> sanguo.common.v1.ResourceWallet
+	5,  // 7: sanguo.domestic.v1.GetMarketResponse.resource_quotes:type_name -> sanguo.domestic.v1.MarketResourceQuote
+	18, // 8: sanguo.domestic.v1.BuyFromMerchantResponse.wallet:type_name -> sanguo.common.v1.ResourceWallet
+	18, // 9: sanguo.domestic.v1.SellToMerchantResponse.wallet:type_name -> sanguo.common.v1.ResourceWallet
+	3,  // 10: sanguo.domestic.v1.CreateMarketOfferResponse.offer:type_name -> sanguo.domestic.v1.MarketOfferView
+	18, // 11: sanguo.domestic.v1.CreateMarketOfferResponse.wallet:type_name -> sanguo.common.v1.ResourceWallet
+	18, // 12: sanguo.domestic.v1.CancelMarketOfferResponse.wallet:type_name -> sanguo.common.v1.ResourceWallet
+	18, // 13: sanguo.domestic.v1.BuyMarketOfferResponse.wallet:type_name -> sanguo.common.v1.ResourceWallet
+	14, // [14:14] is the sub-list for method output_type
+	14, // [14:14] is the sub-list for method input_type
+	14, // [14:14] is the sub-list for extension type_name
+	14, // [14:14] is the sub-list for extension extendee
+	0,  // [0:14] is the sub-list for field type_name
 }
 
 func init() { file_sanguo_domestic_v1_market_proto_init() }
@@ -1321,7 +1442,7 @@ func file_sanguo_domestic_v1_market_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_sanguo_domestic_v1_market_proto_rawDesc), len(file_sanguo_domestic_v1_market_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   17,
+			NumMessages:   18,
 			NumExtensions: 0,
 			NumServices:   0,
 		},
