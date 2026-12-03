@@ -239,19 +239,44 @@ func (s *Server) handleListOwnedFields(ctx context.Context, pkt *commonv1.Client
 	if err != nil {
 		return nil, err
 	}
-	out := &worldv1.ListOwnedFieldsResponse{Fields: make([]*worldv1.WorldOwnedField, 0, len(tiles))}
+	out := &worldv1.ListOwnedFieldsResponse{
+		Fields: make([]*worldv1.WorldOwnedField, 0, len(tiles)), FieldLimit: int32(s.ownedFieldLimit(req.GetCityId())),
+	}
+	if s.world.Gathers != nil {
+		out.GatherFoodCost = fieldGatherFoodCost
+		out.GatherDurationSec = int64(s.world.Gathers.Duration.Seconds())
+	}
 	for _, tile := range tiles {
-		out.Fields = append(out.Fields, &worldv1.WorldOwnedField{
+		field := &worldv1.WorldOwnedField{
 			X: int32(tile.X), Y: int32(tile.Y), Terrain: int32(tile.Terrain), Level: int32(tile.Level),
 			Name:         world.TerrainName(tile.Terrain) + " Lv" + strconv.Itoa(int(tile.Level)),
 			BonusPercent: worldPrimaryBonus(s.world.Wild, tile.Cell),
-		})
+		}
+		for index, amount := range s.world.Wild.ProductionBonuses(tile.Terrain) {
+			if amount != 0 {
+				field.ProductionBonuses = append(field.ProductionBonuses, &worldv1.WorldFieldBonus{
+					Resource: [...]string{"food", "wood", "stone", "iron"}[index], Percent: int32(amount),
+				})
+			}
+		}
+		out.Fields = append(out.Fields, field)
 	}
 	data, err := marshal(out)
 	if err != nil {
 		return nil, err
 	}
 	return okResp(pkt.GetTraceId(), data), nil
+}
+
+func (s *Server) ownedFieldLimit(cityID int64) int {
+	if s.domestic != nil {
+		if city, err := s.domestic.SnapshotCity(cityID); err == nil && city != nil {
+			if hall := city.Buildings["hall"]; hall != nil && hall.Level > 0 {
+				return int(hall.Level)
+			}
+		}
+	}
+	return 1
 }
 
 func (s *Server) handleAbandonField(ctx context.Context, pkt *commonv1.ClientPacket) (*commonv1.ServerPacket, error) {
@@ -284,23 +309,5 @@ func (s *Server) handleAbandonField(ctx context.Context, pkt *commonv1.ClientPac
 // ownedFieldBonus sums the owned wild tiles' production percentages in wallet
 // order: food, wood, stone, iron.
 func (s *Server) ownedFieldBonus(ctx context.Context, sid int32, cityID int64) [4]int64 {
-	var bonus [4]int64
-	if s.world == nil || s.world.Wild == nil || cityID <= 0 {
-		return bonus
-	}
-	fields, err := s.world.OwnedFields(ctx, sid, cityID)
-	if err != nil {
-		return bonus
-	}
-	for _, field := range fields {
-		terrain := s.world.Wild.Terrain(field.Terrain)
-		if terrain == nil {
-			continue
-		}
-		bonus[0] += terrain.BonusPercent.Food
-		bonus[1] += terrain.BonusPercent.Wood
-		bonus[2] += terrain.BonusPercent.Stone
-		bonus[3] += terrain.BonusPercent.Iron
-	}
-	return bonus
+	return s.world.OwnedFieldProductionBonuses(ctx, sid, cityID)
 }

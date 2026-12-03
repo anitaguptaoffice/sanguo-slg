@@ -109,6 +109,24 @@ func (svc *Service) OwnedFields(ctx context.Context, sid int32, cityID int64) ([
 	return store.OwnedFields(ctx, sid, cityID)
 }
 
+// OwnedFieldProductionBonuses sums the production percentages for a city's fields.
+func (svc *Service) OwnedFieldProductionBonuses(ctx context.Context, sid int32, cityID int64) [4]int64 {
+	var bonuses [4]int64
+	if svc == nil || svc.Wild == nil || cityID <= 0 {
+		return bonuses
+	}
+	fields, err := svc.OwnedFields(ctx, sid, cityID)
+	if err != nil {
+		return bonuses
+	}
+	for _, field := range fields {
+		for index, bonus := range svc.Wild.ProductionBonuses(field.Terrain) {
+			bonuses[index] += bonus
+		}
+	}
+	return bonuses
+}
+
 // AbandonField clears one city's ownership of a wild tile.
 func (svc *Service) AbandonField(ctx context.Context, sid int32, cityID int64, x, y int) (bool, error) {
 	store, ok := svc.Store.(interface {

@@ -181,6 +181,16 @@ func (c *WildConfig) Terrain(t Terrain) *WildTerrain {
 	return c.Terrains[t]
 }
 
+// ProductionBonuses returns the terrain bonuses in resource order: food, wood, stone, iron.
+func (c *WildConfig) ProductionBonuses(terrain Terrain) [4]int64 {
+	profile := c.Terrain(terrain)
+	if profile == nil {
+		return [4]int64{}
+	}
+	bonus := profile.BonusPercent
+	return [4]int64{bonus.Food, bonus.Wood, bonus.Stone, bonus.Iron}
+}
+
 // Level returns the profile for a terrain level (1..10).
 func (t *WildTerrain) Level(level int16) *WildLevel {
 	if t == nil || level < 1 || level > 10 {

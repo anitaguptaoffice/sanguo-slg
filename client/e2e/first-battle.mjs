@@ -2,6 +2,7 @@
  * APP_URL, DATABASE_URL, and optional PSQL_PATH, CHROMIUM_PATH, SCREENSHOT_DIR.
  * Set COURTYARD_ONLY=1 to verify hall and building progress, unlocks and outer-city navigation.
  * Set CIVIC_ONLY=1 to verify the hall's civic controls after founding a city.
+ * Set FIELD_ONLY=1 to verify owned-field income and gathering after the battle.
  * Set MAP_ONLY=1 to verify map scouting and march tracking.
  * Set FORMATION_ONLY=1 to verify commander, mixed troops, timing and dispatch.
  * Set RECRUIT_ONLY=1 to verify the barracks roster and training queue.
@@ -1139,6 +1140,98 @@ async function openReport(id) {
   return role("replay-caption").innerText();
 }
 
+async function verifyFieldEconomy(x, y, player, hero) {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await action("open-battlefield").click();
+  await role("world-map-detail").getByRole("button", { name: "采集宝物" }).click();
+  const dashboard = role("field-dashboard");
+  await dashboard.waitFor();
+  const selector = field("gather-hero");
+  const heroOption = selector.locator('option[value="' + hero + '"]');
+  await until("idle commander in gather roster", async () => await heroOption.count() && await heroOption.isEnabled());
+  await selector.selectOption(hero);
+  const heroName = await heroOption.innerText();
+  const bounds = await dashboard.boundingBox();
+  assert(bounds.x >= 0 && bounds.x + bounds.width <= 390);
+  assert.deepEqual(await role("field-capacity").evaluate(el => [el.value, el.max]), [1, 3]);
+  assert.match(await role("field-bonuses").innerText(), /粮食产量\s*\+5%/);
+  assert.match(await role("field-bonuses").innerText(), /木材产量\s*\+5%/);
+  assert.match(await dashboard.locator(".field-gather-plan").innerText(), /消耗粮食\s*500/);
+  await shot("field-setup-mobile");
+
+  const params = { player, x, y };
+  const wallet = () => Number(sql("SELECT food FROM player_wallet WHERE server_id=1 AND player_id=:'player'", params));
+  const treasure = () => Number(sql("SELECT quantity FROM player_item WHERE server_id=1 AND player_id=:'player' AND item_cfg_id=2101", params));
+  // Credit the selected player inside the disposable database while the panel is open.
+  await role("field-gather-availability").filter({ hasText: /还差 \d+ 粮食/ }).waitFor();
+  assert(await action("start-gather").isDisabled());
+  sql("UPDATE player_wallet SET food=food+1000 WHERE server_id=1 AND player_id=:'player'", params);
+  await until("gather button responds to the live wallet", () => action("start-gather").isEnabled());
+  const foodBefore = wallet();
+  const treasureBefore = treasure();
+  assert(foodBefore >= 500);
+  await action("start-gather").click();
+  const active = dashboard.locator("[data-field-gather]");
+  await active.waitFor();
+  assert((await active.innerText()).includes(heroName));
+  const progress = active.locator("progress");
+  const gather = await active.getAttribute("data-field-gather");
+  assert.equal(sql(`SELECT hero_id, EXTRACT(EPOCH FROM finish_at-start_at)::int FROM field_gather
+    WHERE server_id=1 AND player_id=:'player' AND gather_id=:'gather' AND x=:'x' AND y=:'y' AND status=1`,
+  { ...params, gather }), hero + "|3600");
+  assert(wallet() <= foodBefore - 498);
+  assert(await action("claim-gather").isDisabled());
+  assert.equal(await progress.evaluate(el => el.value), 0);
+  const advanceGather = minutes => {
+    assert.equal(sql(`UPDATE field_gather SET start_at=start_at-(:'minutes' || ' minutes')::interval,
+      finish_at=finish_at-(:'minutes' || ' minutes')::interval
+      WHERE server_id=1 AND player_id=:'player' AND gather_id=:'gather' AND status=1 RETURNING gather_id`,
+    { ...params, gather, minutes }), gather);
+  };
+  advanceGather(30);
+  await page.setViewportSize({ width: 1600, height: 900 });
+  await chooseServer();
+  await action("login-existing").click();
+  await page.locator(".main-city-toolbar").waitFor();
+  await toolbar("toggle-world");
+  await page.locator('[data-world-tab="fields"]').click();
+  await progress.waitFor();
+  const half = await progress.evaluate(el => el.value);
+  assert(half >= 50 && half <= 53);
+  assert(await action("claim-gather").isDisabled());
+  await shot("field-progress-desktop");
+
+  advanceGather(31);
+  await action("refresh-fields").click();
+  await role("gather-state").filter({ hasText: "可以领取" }).waitFor();
+  assert.equal(await progress.evaluate(el => el.value), 100);
+  const beforeClaim = wallet();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await action("claim-gather").click();
+  const receipt = role("field-receipt");
+  await receipt.waitFor();
+  assert.match(await receipt.innerText(), /粮食 \+120/);
+  assert.match(await receipt.innerText(), /南海珍珠 ×1/);
+  assert.equal(sql("SELECT status FROM field_gather WHERE server_id=1 AND player_id=:'player' AND gather_id=:'gather'", { ...params, gather }), "2");
+  assert.equal(treasure(), treasureBefore + 1);
+  assert(wallet() >= beforeClaim + 120);
+  await shot("field-receipt-mobile");
+
+  await action("locate-owned-field").click();
+  const mapBack = role("world-map-back");
+  assert.equal(await mapBack.innerText(), "返回野地管理");
+  await role("world-map-detail").filter({ hasText: `(${x}, ${y})` }).waitFor();
+  await mapBack.click();
+  assert(await receipt.isVisible());
+  page.once("dialog", dialog => dialog.accept());
+  await action("abandon-field").click();
+  await role("owned-fields-summary").filter({ hasText: "尚未占领野地" }).waitFor();
+  assert.equal(sql("SELECT owner_city_id IS NULL FROM map_cell WHERE server_id=1 AND x=:'x' AND y=:'y'", params), "t");
+  assert.equal(await role("field-capacity").evaluate(el => el.value), 0);
+  assert(await role("field-bonuses").isHidden());
+  step("field income, chosen commander, restored progress, credited reward and abandonment verified", { gather, progress: half, hero, x, y });
+}
+
 try {
   await mkdir(out, { recursive: true });
   // Choose a buildable site beside an untouched level-one tile on this shard.
@@ -1295,11 +1388,16 @@ try {
     assert.match(await role("replay-caption").innerText(), /第\s*\d+\s*回合/);
     step("played persisted battle report", { report, rounds: rounds.length, firstRound });
     await shot("replay");
+    const fieldOnly = process.env.FIELD_ONLY === "1";
+    if (fieldOnly) {
+      sql("UPDATE player_wallet SET food=400 WHERE server_id=1 AND player_id=:'player'", { player });
+    }
     await chooseServer();
     await action("login-existing").click();
     await page.locator(".main-city-toolbar").waitFor();
     assert.equal(await openReport(report), firstRound);
     step("same report reopened after reload and login", { report });
+    if (fieldOnly) await verifyFieldEconomy(x + 1, y, player, hero);
   }
   assert.deepEqual(errors, []);
   evidence.passed = true;

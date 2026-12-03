@@ -1164,6 +1164,84 @@
   .battle-result-header { padding: 10px; }
 }
 
+#layout-frame [data-center-panel="world"] .world-view-switch {
+  display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 4px; background: #ded6c4; border-radius: 7px;
+}
+#layout-frame [data-center-panel="world"] .world-view-switch button {
+  margin: 0; min-height: 39px; border-color: transparent; font-weight: 700;
+}
+#layout-frame [data-center-panel="world"] .world-view-switch button[aria-pressed="true"] {
+  background: #234438 !important; color: #fff0d2 !important;
+}
+[data-world-view="cities"] .field-dashboard { display: none; }
+#layout-frame [data-world-view="fields"] :is([data-role="world-hint"], [data-role="world-tile-info"],
+  [data-action="refresh-world"], [data-role="world-list"]) { display: none !important; }
+#layout-frame [data-center-panel="world"][data-world-view="fields"]:not(.hidden) {
+  width: min(685px, calc(100% - 24px)); max-width: none; padding: 10px 13px; overflow: hidden;
+}
+#layout-frame [data-world-view="fields"] [data-role="world-scroll"] { margin: 7px 0 0; }
+.field-dashboard { display: grid; gap: 9px; padding: 1px 1px 6px; }
+.field-dashboard-overview, .field-receipt {
+  display: grid; gap: 7px; padding: 10px 11px; border: 1px solid #cfc5ac;
+  border-radius: 7px; background: #f8f2e2; color: #253c30;
+}
+.field-dashboard-overview > div, .field-card-head, .field-active-head, .field-active-time {
+  display: flex; align-items: center; justify-content: space-between; gap: 6px 10px;
+}
+.field-dashboard-overview strong { font-size: 15px; }
+.field-dashboard-overview > dl, .field-gather-plan dl {
+  display: grid; grid-template-columns: repeat(auto-fit,minmax(86px,1fr)); gap: 6px; margin: 0;
+}
+.field-dashboard-overview [hidden], .field-dashboard [hidden] { display: none !important; }
+.field-dashboard dl div { padding: 6px 8px; border-radius: 5px; background: #e5eadc; }
+.field-dashboard dt { color: #515c4e; font-size: 12px; }
+.field-dashboard dd { margin: 1px 0 0; color: #254c3c; font-weight: 700; font-variant-numeric: tabular-nums; }
+#layout-frame .field-dashboard :is(.world-owned-field-list,.field-orphan-jobs ul,.field-receipt ul) {
+  display: grid; gap: 8px; list-style: none; margin: 0; padding: 0; max-height: none; overflow: visible;
+}
+#layout-frame .field-dashboard .world-owned-field-list {
+  grid-template-columns: repeat(auto-fit,minmax(min(270px,100%),1fr)); align-items: start;
+}
+#layout-frame .field-dashboard .world-owned-field-row {
+  display: grid; gap: 8px; margin: 0; min-width: 0; padding: 10px;
+  background: #faf4e6 !important; color: #22382f !important; border: 1px solid #cfc5ac !important; border-radius: 7px;
+}
+#layout-frame .field-dashboard .world-owned-field-row[data-selected="true"] { border-color: #8c7049 !important; }
+.field-card-head { justify-content: flex-start; flex-wrap: wrap; }
+.field-card-head img { flex: none; object-fit: contain; }
+.field-card-head strong, .field-card-head small { display: block; }
+.field-card-head small, .field-active-head span { color: #5a5f46; font-size: 12px; }
+.field-card-head span { margin-left: auto; padding: 3px 6px; border-radius: 4px; background: #e4eadc; color: #305a42; font-size: 12px; }
+.field-gather-plan, .field-active-job {
+  display: grid; gap: 7px; padding: 8px; min-width: 0; border-radius: 5px;
+  background: #ece5d2; color: #263d31; font-size: 13px;
+}
+.field-active-job[data-ready="true"] { background: #e1eadd; }
+.field-gather-plan label { display: grid; gap: 3px; }
+.field-gather-plan select { min-width: 0; width: 100%; min-height: 38px; }
+.field-plan-actions, .field-card-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 5px; }
+#layout-frame .field-dashboard button { margin: 0; min-height: 38px; }
+#layout-frame .field-dashboard [data-action="abandon-field"] { color: #824531; }
+.field-dashboard p { margin: 0; }
+.field-dashboard p:empty { display: none; }
+.field-dashboard progress {
+  width: 100%; height: 8px; appearance: none; accent-color: #356354;
+  border: 0; border-radius: 7px; background: #d8d4bf; overflow: hidden;
+}
+.field-dashboard progress::-webkit-progress-bar { background: #d8d4bf; }
+.field-dashboard progress::-webkit-progress-value { background: #356354; }
+.field-dashboard progress::-moz-progress-bar { background: #356354; }
+.field-dashboard .field-receipt { background: #e5edde; }
+.field-dashboard .field-receipt h4, .field-orphan-jobs h4 { margin: 0 0 4px; }
+#layout-frame .field-dashboard .field-receipt ul { display: flex; flex-wrap: wrap; gap: 6px; }
+#layout-frame .field-dashboard .field-receipt li { padding: 4px 7px; margin: 0; color: #315343 !important; background: #f4f3df !important; }
+@media (max-width: 740px) {
+  #layout-frame.main-city-frame.layout-narrow [data-center-panel="world"][data-world-view="fields"]:not(.hidden) {
+    left: 7px !important; right: 7px !important; width: auto !important; max-width: none !important;
+    transform: none !important; max-height: calc(100% - 122px) !important; padding: 9px;
+  }
+  #layout-frame .field-dashboard .world-owned-field-list { grid-template-columns: minmax(0,1fr); }
+}
 #layout-frame:has(.world-map-scene:not(.hidden)) [data-center-panel="march"][data-map-tracking]:not(.hidden) {
   position: absolute; z-index: 41; inset: 66px 14px auto auto !important;
   transform: none !important; width: min(370px, 95%) !important; max-width: none !important;

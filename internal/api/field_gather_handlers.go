@@ -63,6 +63,8 @@ func gatherViewProto(g world.FieldGather) *worldv1.FieldGatherView {
 		Y:          int32(g.Y),
 		Name:       fieldGatherName(g),
 		FinishAtMs: g.FinishAt.UnixMilli(),
+		StartAtMs:  g.StartAt.UnixMilli(),
+		HeroId:     g.HeroID,
 		Status:     int32(g.Status),
 		Reward:     gatherRewardProto(g.Reward),
 	}
@@ -165,8 +167,19 @@ func (s *Server) handleListFieldGathers(ctx context.Context, pkt *commonv1.Clien
 		return nil, err
 	}
 	out := &worldv1.ListFieldGathersResponse{Gathers: make([]*worldv1.FieldGatherView, 0, len(gathers))}
+	var names map[int64]string
+	if len(gathers) > 0 && s.heroSvc != nil {
+		if roster, err := s.heroSvc.ListPlayerHeroes(ctx, hero.PlayerRef{ServerID: pc.ServerID, PlayerID: pc.PlayerID}, hero.ListQuery{}); err == nil {
+			names = make(map[int64]string, len(roster.Heroes))
+			for _, h := range roster.Heroes {
+				names[h.HeroID] = s.heroRosterName(h)
+			}
+		}
+	}
 	for _, gather := range gathers {
-		out.Gathers = append(out.Gathers, gatherViewProto(gather))
+		row := gatherViewProto(gather)
+		row.HeroName = names[gather.HeroID]
+		out.Gathers = append(out.Gathers, row)
 	}
 	data, err := marshal(out)
 	if err != nil {
