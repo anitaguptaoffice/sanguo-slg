@@ -2,9 +2,9 @@ package march
 
 import "math"
 
-// marchSecPerCellAtSpeed50 is the baseline: one map cell at speed 50 takes 72 seconds.
-// Effective duration scales linearly with distance and inversely with unit speed.
-const marchSecPerCellAtSpeed50 = 72.0
+// TravelSecondsNumerator is the baseline of 72 seconds per cell at speed 50.
+const TravelSecondsNumerator = 72 * 50
+const CommandCapacityPerStat = 100
 
 // MarchDurationSec computes one-way march time from grid distance and effective speed.
 func MarchDurationSec(distance int, speed int) int64 {
@@ -14,11 +14,19 @@ func MarchDurationSec(distance int, speed int) int64 {
 	if speed <= 0 {
 		speed = 1
 	}
-	sec := float64(distance) * marchSecPerCellAtSpeed50 * 50.0 / float64(speed)
+	sec := float64(distance) * TravelSecondsNumerator / float64(speed)
 	if sec < 1 {
 		return 1
 	}
 	return int64(math.Ceil(sec))
+}
+
+// SpeedWithBonus applies the academy bonus with the same integer rounding as an order.
+func SpeedWithBonus(speed int, percent int32) int {
+	if percent > 0 {
+		return speed * int(100+percent) / 100
+	}
+	return speed
 }
 
 // CommandCap is the troop ceiling one hero can lead: 200 per government level
@@ -30,5 +38,5 @@ func CommandCap(governmentLevel, command int32) int64 {
 	if command < 0 {
 		command = 0
 	}
-	return int64(governmentLevel)*200 + int64(command)*100
+	return int64(governmentLevel)*200 + int64(command)*CommandCapacityPerStat
 }

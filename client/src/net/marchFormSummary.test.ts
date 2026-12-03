@@ -4,9 +4,11 @@ import {
   estimateMarchFoodCost,
   formatMarchFormSummary,
   marchDurationSecFromDistance,
+  parseMarchPlanning,
   readMarchFormSnapshot,
   setMarchFormSummaryDisplay,
   syncMarchFormInlineFeedback,
+  syncMarchOrderPreview,
 } from "@/net/marchFormSummary";
 
 describe("marchFormSummary", () => {
@@ -18,6 +20,55 @@ describe("marchFormSummary", () => {
   it("marchDurationSecFromDistance uses M1 calibration at speed 50", () => {
     expect(marchDurationSecFromDistance(10, 50)).toBe(720);
     expect(marchDurationSecFromDistance(1, 50)).toBe(72);
+  });
+
+  it("limits the fill action by the selected commander and uses the server's effective unit speed", () => {
+    const root = document.createElement("div");
+    root.innerHTML = `
+      <div data-role="march-order">
+        <strong data-role="march-travel-time"></strong><strong data-role="march-capacity"></strong>
+        <strong data-role="march-force-cost"></strong><p data-role="march-order-validation"></p>
+        <button data-action="march-max"></button><progress max="1" data-role="march-troop-meter"></progress>
+      </div>`;
+    const planning = parseMarchPlanning({ travel_seconds_numerator: 3600,
+      units: [{ unit_cfg_id: 12, speed: 90 }], base_command_capacity: 200, troops_per_command: 100, hero_force_cost: 10 });
+    syncMarchOrderPreview(root, { toXRaw: "13", toYRaw: "14", unitCfgId: 12, heroIdRaw: "1",
+      cityX: 10, cityY: 10, marchCountRaw: "450" }, {
+      planning, destination: null, cityTroops: [{ unit_cfg_id: 12, count: 900 }], ready: true,
+      commander: { heroId: 1, command: 2, force: 24 },
+      validation: { ok: true, heroId: 1, marchCount: 450, troops: [{ unit_cfg_id: 12, count: 450 }], toX: 13, toY: 14 }, nowMs: 0, submitting: false,
+    });
+    expect(root.querySelector('[data-role="march-travel-time"]')?.textContent).toBe("2:40");
+    expect(root.querySelector('[data-action="march-max"]')?.getAttribute("data-count")).toBe("400");
+    expect(root.querySelector('[data-role="march-force-cost"]')?.textContent).toBe("本次 10 · 当前 24");
+    expect(root.querySelector('[data-role="march-troop-meter"]')?.getAttribute("data-short")).toBe("true");
+    expect(root.querySelector('[data-role="march-order-validation"]')?.textContent).toContain("最多可带 400 人");
+  });
+
+  it("uses the slowest stack and reserves the other stack's share of command capacity", () => {
+    const root = document.createElement("div");
+    root.innerHTML = `<div data-role="march-order">
+      <div data-march-primary><select data-field="march-unit"><option value="1">步兵</option>
+        <option value="2" selected>骑兵</option></select><button data-action="march-max"></button></div>
+      <div data-march-extra><select data-field="march-extra-unit"><option value="1" selected>步兵</option>
+        <option value="2">骑兵</option></select><button data-action="march-max"></button></div>
+      <div data-role="march-travel-time"></div><div data-role="march-speed"></div></div>`;
+    const snapshot = { toXRaw: "11", toYRaw: "10", cityX: 10, cityY: 10,
+      marchCountRaw: "15", heroIdRaw: "1", unitCfgId: 2, extraTroops: [{ unitCfgId: 1, countRaw: "25" }] };
+    const troops = [{ unit_cfg_id: 2, count: 15 }, { unit_cfg_id: 1, count: 25 }];
+    syncMarchOrderPreview(root, snapshot, {
+      planning: { numerator: 3600, speeds: new Map([[1, 50], [2, 100]]), baseCommandCapacity: 20, troopsPerCommand: 30 },
+      destination: null,
+      cityTroops: [{ unit_cfg_id: 1, count: 100 }, { unit_cfg_id: 2, count: 100 }],
+      ready: true, commander: { heroId: 1, command: 1 },
+      validation: { ok: true, heroId: 1, marchCount: 40, troops, toX: 11, toY: 10 }, nowMs: 0, submitting: false,
+    });
+    expect(root.querySelector('[data-role="march-travel-time"]')?.textContent).toBe("1:12");
+    expect(root.querySelector('[data-role="march-speed"]')?.textContent).toBe("50 · 步兵");
+    expect(root.querySelector('[data-march-primary] [data-action="march-max"]')?.getAttribute("data-count")).toBe("25");
+    expect(root.querySelector('[data-march-extra] [data-action="march-max"]')?.getAttribute("data-count")).toBe("35");
+    expect(root.querySelector<HTMLOptionElement>('[data-march-primary] option[value="1"]')?.disabled).toBe(true);
+    expect(root.querySelector<HTMLOptionElement>('[data-march-extra] option[value="2"]')?.disabled).toBe(true);
   });
 
   it("formatMarchFormSummary shows target, troops, CLIENT-047 ETA, and resource warn", () => {

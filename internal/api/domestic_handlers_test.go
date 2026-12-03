@@ -23,6 +23,33 @@ type domesticTestClock struct {
 
 func (c *domesticTestClock) Now() time.Time { return c.t }
 
+func TestCityMarchPlanningMatchesDispatch(t *testing.T) {
+	city := &domestic.CityState{
+		Buildings: map[string]*domestic.BuildingInstance{"hall": {Level: 3}},
+		Research:  map[int32]int32{7: 3, 15: 1},
+	}
+	preview := cityMarchPlanning(city)
+	unit := preview.GetUnits()[11]
+	depart := time.Date(2026, 1, 2, 3, 0, 0, 0, time.UTC)
+	order, err := march.BeginMarch(march.DefaultUnitCatalog(), depart, march.StartMarchRequest{
+		FromX: 15, FromY: 20, ToX: 17, ToY: 24, SpeedPct: int32(domestic.TechnicBonus(city, "march_speed_pct")),
+		Troops: []march.TroopStack{{UnitCfgID: unit.GetUnitCfgId(), Count: 1}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if unit.GetUnitCfgId() != 12 || int(unit.GetSpeed()) != order.Speed ||
+		march.MarchDurationSec(4, int(unit.GetSpeed())) != int64(order.ArriveAt.Sub(depart)/time.Second) {
+		t.Fatalf("dispatch and forecast disagree: %v, %#v", preview, order)
+	}
+	command := int64(85)
+	actual := march.CommandCap(3, int32(command+domestic.TechnicBonus(city, "command_add")))
+	if preview.GetBaseCommandCapacity()+command*int64(preview.GetTroopsPerCommand()) != actual ||
+		preview.GetTravelSecondsNumerator() != march.TravelSecondsNumerator || preview.GetHeroForceCost() != 10 {
+		t.Fatalf("preview does not reflect admission rules: %v", preview)
+	}
+}
+
 func TestUseSpeedupShortensBuildAndGetCityState(t *testing.T) {
 	clk := &domesticTestClock{t: time.Unix(1_700_000_000, 0)}
 	domHub := domestic.NewHub(clk.Now)
@@ -74,6 +101,13 @@ func TestUseSpeedupShortensBuildAndGetCityState(t *testing.T) {
 	})
 	if err != nil || upResp.Code != 0 {
 		t.Fatalf("upgrade: err=%v code=%d", err, upResp.Code)
+	}
+	var up domesticv1.StartBuildingUpgradeResponse
+	if err := proto.Unmarshal(upResp.Data, &up); err != nil {
+		t.Fatal(err)
+	}
+	if started := up.GetBuilding().GetUpgradeStartedAtMs(); started != clk.t.UnixMilli() {
+		t.Fatalf("response upgrade_started_at_ms=%d want=%d", started, clk.t.UnixMilli())
 	}
 	var beforeFinish time.Time
 	for _, j := range domCity.BuildJobs {
@@ -134,6 +168,9 @@ func TestUseSpeedupShortensBuildAndGetCityState(t *testing.T) {
 	for _, b := range st.GetBuildings() {
 		if b.GetSlotKey() == "farm" {
 			farmFinish = b.GetUpgradeFinishAtMs()
+			if start := b.GetUpgradeStartedAtMs(); start != up.GetBuilding().GetUpgradeStartedAtMs() {
+				t.Fatalf("speedup changed upgrade_started_at_ms: %d", start)
+			}
 		}
 	}
 	if farmFinish != afterFinish.UnixMilli() {

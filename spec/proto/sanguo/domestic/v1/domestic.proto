@@ -77,6 +77,20 @@ message CurrentRecruitQueue {
   repeated CurrentRecruitRule rules = 4;
 }
 
+message MarchUnitSpeed {
+  int32 unit_cfg_id = 1;
+  int32 speed = 2;
+}
+
+message MarchPlanning {
+  // One-way travel seconds = ceil(grid distance * numerator / effective speed).
+  int32 travel_seconds_numerator = 1;
+  repeated MarchUnitSpeed units = 2;
+  int64 base_command_capacity = 3;
+  int32 troops_per_command = 4;
+  int32 hero_force_cost = 5;
+}
+
 message GetCityStateResponse {
   // 当前资源钱包。
   sanguo.common.v1.ResourceWallet wallet = 1;
@@ -90,4 +104,5 @@ message GetCityStateResponse {
   CityGarrisonSnapshot garrison = 4;
   // Absent: unknown/unavailable. Present empty: no pending Recruit jobs.
   CurrentRecruitQueue recruit_queue = 5;
+  MarchPlanning march_planning = 6;
 }

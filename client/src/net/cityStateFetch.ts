@@ -7,6 +7,7 @@ export type CityStateSnapshot = {
   buildings?: CityBuilding[];
   production_rates?: ResourceWallet;
   garrison?: unknown;
+  march_planning?: unknown;
   recruit_queue?: unknown;
 };
 

@@ -2,6 +2,7 @@ import { mergeCityResourceWallet } from "@/net/cityResourceWallet";
 import { positivePlayerLevel } from "./tutorialPlayerLevel";
 import { garrisonPatch } from "@/net/garrisonState";
 import { parseCurrentRecruitQueue, type CurrentRecruitQueue } from "@/net/currentRecruitQueue";
+import { parseMarchPlanning, type MarchPlanning } from "@/net/marchFormSummary";
 import type { CityStateSnapshot } from "./cityStateFetch";
 import { ErrorCode } from "@/net/loadProto";
 import type { GatewayPort } from "@/net/GatewayClient";
@@ -59,6 +60,7 @@ export type MainCitySession = {
   cityTroops: CityTroopStack[];
   garrisonStatus?: "unknown" | "stale" | "ready";
   currentRecruitQueue?: CurrentRecruitQueue | null;
+  marchPlanning?: MarchPlanning;
   bag: BagStack[];
 };
 
@@ -152,6 +154,7 @@ export async function bootstrapMainCity(
     cityY: city.y ?? 60,
     buildings: state.buildings ?? [],
     ...garrisonPatch({ cityTroops: [], garrisonStatus: "unknown" }, state.garrison),
+    marchPlanning: parseMarchPlanning(state.march_planning),
     ...(gateway.preparedRecruit === true
       ? { currentRecruitQueue: parseCurrentRecruitQueue(state.recruit_queue) } : {}),
     bag: [],

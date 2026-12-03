@@ -96,16 +96,20 @@ export type HeroSummary = {
   level?: number;
   loyalty?: number;
   status?: number;
+  attributes?: HeroAttributes;
 };
+
+export type HeroFieldBonuses = { command: number; attack_bps: number; defense_bps: number };
 
 export type HeroAttributes = {
   force?: number;
   intel?: number;
   politics?: number;
   command?: number;
+  field_bonuses?: HeroFieldBonuses;
 };
 
-export type HeroAttributeKey = keyof HeroAttributes;
+export type HeroAttributeKey = Exclude<keyof HeroAttributes, "field_bonuses">;
 
 /** 与 hero.v1.HeroAttributes 字段一一对应（验收口径：攻/防/统等展示为武/智/政/统）。 */
 export const HERO_ATTRIBUTE_ROWS: { key: HeroAttributeKey; label: string }[] = [
@@ -282,19 +286,28 @@ export function requireHeroIdForDetail(heroId: number): void {
   }
 }
 
+export function parseHeroAttributes(raw: unknown): HeroAttributes | undefined {
+  if (!raw || typeof raw !== "object") return undefined;
+  const attrs = raw as Record<string, unknown>;
+  const field = attrs.field_bonuses as Record<string, unknown> | undefined;
+  return {
+    force: numField(attrs.force),
+    intel: numField(attrs.intel),
+    politics: numField(attrs.politics),
+    command: numField(attrs.command),
+    ...(field && { field_bonuses: { command: numField(field.command) ?? 0,
+      attack_bps: numField(field.attack_bps) ?? 0, defense_bps: numField(field.defense_bps) ?? 0 } }),
+  };
+}
+
+export function formatHeroBonus(basisPoints: number): string {
+  return (basisPoints / 100).toLocaleString("zh-CN", { maximumFractionDigits: 2, signDisplay: "exceptZero" }) + "%";
+}
+
 /** 将网关 GetHeroDetailResponse 解码结果规范为 HeroDetail。 */
 export function parseGetHeroDetailResponse(raw: unknown): HeroDetail {
   const r = (raw ?? {}) as Record<string, unknown>;
-  const attrsRaw = r.attributes as Record<string, unknown> | null | undefined;
-  const attributes =
-    attrsRaw && typeof attrsRaw === "object"
-      ? {
-          force: numField(attrsRaw.force),
-          intel: numField(attrsRaw.intel),
-          politics: numField(attrsRaw.politics),
-          command: numField(attrsRaw.command),
-        }
-      : undefined;
+  const marchForceMax = numField(r.march_force_max ?? r.marchForceMax);
   return {
     hero_id: numField(r.hero_id),
     template_cfg_id: numField(r.template_cfg_id),
@@ -314,9 +327,9 @@ export function parseGetHeroDetailResponse(raw: unknown): HeroDetail {
     ),
     level_upgrade_item: parseItemNeedField(r.level_upgrade_item ?? r.level_up_item),
     loyalty_upgrade_item: parseItemNeedField(r.loyalty_upgrade_item ?? r.loyalty_up_item),
-    march_force: numField(r.march_force ?? r.marchForce),
-    march_force_max: numField(r.march_force_max ?? r.marchForceMax),
-    attributes,
+    march_force: numField(r.march_force ?? r.marchForce) ?? (marchForceMax ? 0 : undefined),
+    march_force_max: marchForceMax,
+    attributes: parseHeroAttributes(r.attributes),
   };
 }
 

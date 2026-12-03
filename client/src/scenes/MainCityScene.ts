@@ -115,7 +115,7 @@ import { CityStatePoll } from "@/net/cityStatePoll";
 import { formatPanelGatewayErrorFromUnknown } from "@/net/contentFormValidation";
 import { syncMarchFormInlineFeedback } from "@/net/marchFormSummary";
 import { mountRecruitUnitCards, recruitOrderQuote, setTroopRecruitFormError, syncRecruitOrderPanel, syncTroopRecruitFormPreview } from "@/ui/troopRecruitForm";
-import { readMarchUnitCfgId, setMarchFormErrorDisplay, validateMarchForm } from "@/net/marchFormValidation";
+import { readMarchExtraTroops, readMarchUnitCfgId, setMarchFormErrorDisplay, validateMarchForm } from "@/net/marchFormValidation";
 import {
   applyMarchIntelRemarchPrefillWithFeedback,
   buildMarchIntelRemarchPrefill,
@@ -179,7 +179,7 @@ import {
 import {
   MARCH_FORM_VIEW_INTEL_INFO_ACTION,
   resolveMarchFormReadonlyStripModel,
-  syncMarchFormReadonlyStripFromInput,
+  syncMarchFormReadonlyStrip,
 } from "@/net/marchFormReadonlyStrip";
 import {
   buildMarchFormTroopReserveLine,
@@ -198,7 +198,10 @@ import {
   syncMarchHeroSelect,
   type MarchHeroRow,
 } from "@/net/marchHeroPick";
-import { readMarchFormSnapshot } from "@/net/marchFormSummary";
+import { marchCommandCapacity, parseMarchPlanning, readMarchFormSnapshot, syncMarchOrderPreview, type MarchCommander, type MarchDestination } from "@/net/marchFormSummary";
+import { heroTemplateLabel, parseHeroAttributes, type HeroDetail } from "@/net/heroMailState";
+import { writeHeroMarchForceSession } from "@/net/heroMarchForceSession";
+import { HERO_MARCH_FORCE_SNAPSHOT_MAX_AGE_MS } from "@/net/heroDetailForce";
 import {
   createMarchFormCoordSyncTimers,
   highlightMarchFormCoordsFromIntel,
@@ -241,7 +244,6 @@ import {
   syncMinimapFocusFromTileCard,
 } from "@/ui/minimapTileFocusLink";
 import {
-  DEFAULT_MARCH_TARGET,
   applyMarchTargetAndRemember,
   clearMarchTargetFromForm,
   marchTargetStatusMessage,
@@ -424,6 +426,12 @@ export class MainCityScene implements Scene {
     createMinimapViewportIntelSyncTimers();
   private minimapViewportGestureActive = false;
   /** 与军情列表 {@link MarchListPanel} 共用的行军 ETA 时钟（毫秒）。 */
+  private marchCommander: MarchCommander | null = null;
+  private marchCommanderRead: { heroId: number; startedAt: number } | null = null;
+  private marchPreviewHeroId = 0;
+  private marchComparedHeroId = 0;
+  private marchDraftHeroId = 0;
+  private marchDestination: MarchDestination | null = null;
   private marchClockMs = Date.now();
   private minimapEtaTickAccum = 0;
   private readonly onCanvasPointerBound = (ev: PointerEvent) => this.onCanvasPointer(ev);
@@ -633,45 +641,91 @@ export class MainCityScene implements Scene {
         <p class="march-form-readonly-strip-line" data-role="march-form-readonly-strip-line"></p>
         <button type="button" class="march-form-view-intel-info hidden" data-action="${MARCH_FORM_VIEW_INTEL_INFO_ACTION}">查看军情信息卡</button>
       </div>
-      <button type="button" class="march-form-troop-reserve-line hidden" data-role="march-form-troop-reserve-line" data-action="${MARCH_FORM_RESERVE_JUMP_INTEL_ACTION}" aria-live="polite"></button>
-      <p class="military-troops" data-role="troops"></p>
-        <p class="march-target-hint" data-role="march-target-hint">在地图上选择目标，或输入出征坐标。</p>
-        <div class="march-target-fields" data-role="march-target-fields">
-          <label>目标 X <input type="number" data-field="to-x" value="${DEFAULT_MARCH_TARGET.x}" /></label>
-          <label>目标 Y <input type="number" data-field="to-y" value="${DEFAULT_MARCH_TARGET.y}" /></label>
+      <div class="march-order" data-role="march-order">
+        <div class="march-destination">
+          <div>
+            <span class="march-destination-label">出征目标</span>
+            <strong data-role="march-destination-name">请选择目的地</strong>
+            <span data-role="march-destination-detail"></span>
+          </div>
+          <button type="button" data-action="march-pick-map">地图选点</button>
         </div>
+        <details class="march-coordinate-editor">
+          <summary>手动输入坐标</summary>
+          <div class="march-target-fields" data-role="march-target-fields">
+            <label>目标 X <input type="number" data-field="to-x" min="0" max="499" inputmode="numeric"></label>
+            <label>目标 Y <input type="number" data-field="to-y" min="0" max="499" inputmode="numeric"></label>
+            <button type="button" data-action="clear-march-target">清空</button>
+          </div>
+        </details>
+      <button type="button" class="march-form-troop-reserve-line hidden" data-role="march-form-troop-reserve-line" data-action="${MARCH_FORM_RESERVE_JUMP_INTEL_ACTION}" aria-live="polite"></button>
         <p class="march-intel-last-troops hidden" data-role="march-intel-last-troops"></p>
-        <button type="button" data-action="clear-march-target">清除出征目标记忆</button>
-        <label>带队将领
-          <select data-field="march-hero" aria-label="出征带队将领"></select>
-        </label>
-        <label>出征目的
-          <select data-field="march-purpose" aria-label="出征目的">
-            <option value="1">攻击</option>
-            <option value="2">侦察</option>
-            <option value="3">掠夺</option>
-            <option value="4">占领</option>
-          </select>
-        </label>
-        <label>出征兵种
-          <select data-field="march-unit" aria-label="出征兵种">
-            <option value="1">步兵</option><option value="2">骑兵</option>
-            <option value="3">弓兵</option><option value="4">器械</option>
-            <option value="5">民夫</option><option value="6">义兵</option>
-            <option value="7">斥候</option><option value="8">长枪兵</option>
-            <option value="9">刀盾兵</option><option value="10">长弓手</option>
-            <option value="11">轻骑</option><option value="12">铁骑</option>
-            <option value="13">西凉铁骑</option><option value="14">虎豹骑</option>
-            <option value="15">青州兵</option><option value="16">南蛮象兵</option>
-            <option value="17">藤甲兵</option><option value="18">突骑兵</option>
-          </select>
-        </label>
-        <label>出征数量 <input type="number" data-field="march-count" min="1" value="50" /></label>
-        <p class="march-form-summary" data-role="march-form-summary" aria-live="polite"></p>
-        <p class="march-form-summary-warn hidden" data-role="march-form-summary-warn" role="status"></p>
-        <p class="march-form-error hidden" data-role="march-form-error" role="alert"></p>
-        <button type="button" class="art-btn-primary art-btn-primary-full" data-action="march">出征</button>
-        <p class="military-march" data-role="march"></p>
+        <section class="march-formation" aria-labelledby="march-formation-title">
+          <h4 id="march-formation-title">编队</h4>
+          <div class="march-formation-fields">
+            <label>带队将领
+              <select data-field="march-hero" aria-label="出征带队将领"></select>
+            </label>
+            <label>出征目的
+              <select data-field="march-purpose" aria-label="出征目的">
+                <option value="1">攻击</option><option value="2">侦察</option>
+                <option value="3">掠夺</option><option value="4">占领</option>
+              </select>
+            </label>
+          </div>
+          <div class="march-commander-effects" data-role="march-commander-effects" hidden>
+            <dl><div><dt>部队攻击</dt><dd data-role="march-attack-bonus"></dd></div>
+              <div><dt>部队防御</dt><dd data-role="march-defense-bonus"></dd></div></dl>
+            <button type="button" data-action="march-inspect-hero">将领详情</button>
+          </div>
+          <p class="march-commander-compare" data-role="march-commander-compare" aria-live="polite"></p>
+          <div class="march-command-load">
+            <span data-role="march-capacity"></span><strong data-role="march-command-count"></strong>
+            <progress data-role="march-command-meter" aria-label="已选人数占领兵上限的比例" hidden></progress>
+          </div>
+          <div class="march-force" data-march-primary>
+            <img data-role="march-unit-art" width="36" height="36" alt="" hidden>
+            <label>出征兵种
+              <select data-field="march-unit" aria-label="出征兵种">
+                <option value="1">步兵</option><option value="2">骑兵</option><option value="3">弓兵</option><option value="4">器械</option>
+                <option value="5">民夫</option><option value="6">义兵</option><option value="7">斥候</option><option value="8">长枪兵</option>
+                <option value="9">刀盾兵</option><option value="10">长弓手</option><option value="11">轻骑</option><option value="12">铁骑</option>
+              </select>
+            </label>
+            <div class="march-force-stock">
+              <strong data-role="march-available"></strong>
+              <button type="button" data-action="recruit-for-march" hidden>前往募兵</button>
+            </div>
+            <div class="march-force-size">
+              <label>出征人数 <input type="number" data-field="march-count" min="1" max="2147483647" inputmode="numeric" value="50"></label>
+              <button type="button" data-action="march-max" aria-label="填入本次可带最大兵力">最大</button>
+              <button type="button" data-action="march-remove-unit" hidden>移除</button>
+            </div>
+            <progress data-role="march-troop-meter" max="1" aria-label="已选人数占本次可带兵力的比例" hidden></progress>
+          </div>
+          <div data-role="march-extra-troops"></div>
+          <button type="button" data-action="march-add-unit">＋ 添加兵种</button>
+        </section>
+        <section class="march-route" aria-labelledby="march-route-title">
+          <h4 id="march-route-title">行程预览</h4>
+          <dl class="march-route-facts">
+            <div><dt>出发地</dt><dd data-role="march-origin">—</dd></div>
+            <div><dt>距离</dt><dd data-role="march-distance">—</dd></div>
+            <div class="march-route-time"><dt>单程耗时</dt><dd data-role="march-travel-time">—</dd></div>
+            <div class="march-route-time"><dt>预计抵达</dt><dd data-role="march-arrival-time">—</dd></div>
+            <div><dt>随行兵力</dt><dd data-role="march-troops-committed">—</dd></div>
+            <div><dt>行军速度 · 最慢兵种</dt><dd data-role="march-speed">—</dd></div>
+            <div><dt>出征扣粮</dt><dd>0</dd></div>
+            <div class="march-hero-force"><dt>将领军力消耗</dt><dd data-role="march-force-cost">—</dd>
+              <dd class="march-stamina-track"><progress data-role="march-stamina-meter" aria-label="将领当前军力" hidden></progress></dd>
+            </div>
+          </dl>
+          <p class="march-order-validation" data-role="march-order-validation" role="status"></p>
+          <p class="march-form-error hidden" data-role="march-form-error" role="alert"></p>
+          <button type="button" class="art-btn-primary art-btn-primary-full" data-action="march">确认出征</button>
+        </section>
+      </div>
+      <p class="military-march march-last-status" data-role="march" hidden></p>
         </section>
       </div>
     `;
@@ -1207,7 +1261,8 @@ export class MainCityScene implements Scene {
     this.militaryPanel.addEventListener("click", (ev) => this.onMilitaryClick(ev));
     this.militaryPanel.addEventListener("change", (ev) => {
       this.onMilitaryRecruitFieldChange(ev);
-      if ((ev.target as HTMLElement).getAttribute("data-field") === "march-unit") this.onMilitaryFormInput(ev);
+      const field = (ev.target as HTMLElement).getAttribute("data-field");
+      if (field === "march-unit" || field === "march-extra-unit" || field === "march-hero" || field === "march-purpose") this.onMilitaryFormInput(ev);
     });
     this.militaryPanel.addEventListener("input", (ev) => {
       this.onMilitaryRecruitFieldChange(ev);
@@ -1226,7 +1281,7 @@ export class MainCityScene implements Scene {
     this.hud.addEventListener("click", this.onHudClickBound);
     restoreMarchTargetPrefill(
       this.militaryPanel,
-      DEFAULT_MARCH_TARGET,
+      null,
       typeof sessionStorage !== "undefined" ? sessionStorage : null,
       this.marchFormFeedbackContext(),
     );
@@ -1591,16 +1646,52 @@ export class MainCityScene implements Scene {
       void this.recruit();
     }
     if (action === "retry-prepared-recruit") void this.recruitPrepared(true);
+    if (action === "march-pick-map") {
+      const coords = readMarchTargetFromForm(this.militaryPanel);
+      if (coords) this.worldMap.open(coords.x, coords.y);
+      else this.openWorldMap();
+      return;
+    }
+    if (action === "march-max") {
+      const field = btn.closest(".march-force")?.querySelector<HTMLInputElement>('input[type="number"]');
+      if (field && btn.dataset.count) {
+        field.value = btn.dataset.count;
+        field.dispatchEvent(new Event("input", { bubbles: true }));
+      }
+      return;
+    }
+    if (action === "march-add-unit") {
+      this.addMarchUnit();
+      return;
+    }
+    if (action === "march-inspect-hero") {
+      const heroId = Number(readMarchHeroIdRaw(this.militaryPanel));
+      if (heroId > 0) void this.heroMail.openHeroDetailDeepLink(heroId);
+      return;
+    }
+    if (action === "march-remove-unit") {
+      this.removeMarchUnit(btn);
+      return;
+    }
+    if (action === "recruit-for-march") {
+      const unit = this.field("unit") as HTMLSelectElement | null;
+      const unitId = btn.dataset.unitCfgId ?? String(readMarchUnitCfgId(this.militaryPanel));
+      if (unit && Array.from(unit.options).some(option => option.value === unitId)) unit.value = unitId;
+      this.openMilitaryPanel("recruit");
+      return;
+    }
     if (action === "march") {
       getSoundEngine().play("march");
       void this.startMarch();
     }
     if (action === "clear-march-target") {
-      clearMarchTargetFromForm(this.militaryPanel);
+      clearMarchTargetFromForm(this.militaryPanel, null);
+      this.marchDestination = null;
+      setMarchFormErrorDisplay(this.militaryPanel, null);
       this.clearMinimapWorldGridFocus();
       this.intelRemarchTroopsLine = null;
       this.marchList.clearRecentMarchHighlight();
-      this.status = "已清除出征目标记忆，表单恢复默认坐标";
+      this.status = "已清空出征目标";
       this.renderHud();
       this.syncMilitaryPanel();
     }
@@ -1608,15 +1699,26 @@ export class MainCityScene implements Scene {
 
   private onMilitaryFormInput(ev: Event): void {
     const field = (ev.target as HTMLElement).getAttribute("data-field");
-    if (field !== "to-x" && field !== "to-y" && field !== "march-count" && field !== "march-hero" && field !== "march-unit") {
+    if (field == null || !["to-x", "to-y", "march-count", "march-hero", "march-unit", "march-purpose",
+      "march-extra-unit", "march-extra-count"].includes(field)) {
       return;
     }
+    if (field === "march-hero") {
+      const selection = Number(readMarchHeroIdRaw(this.militaryPanel));
+      if (selection !== this.marchPreviewHeroId) this.marchComparedHeroId = this.marchPreviewHeroId;
+      this.marchDraftHeroId = selection;
+    }
+    setMarchFormErrorDisplay(this.militaryPanel, null);
     if (field === "to-x" || field === "to-y") {
       if (!this.suppressMarchTargetHighlightClear) {
         this.marchList.clearRecentMarchHighlight();
         this.intelRemarchTroopsLine = null;
       }
-      syncMarchTargetSessionFromForm(this.militaryPanel);
+      const coords = syncMarchTargetSessionFromForm(this.militaryPanel);
+      if (this.marchDestination && (this.marchDestination.x !== coords?.x || this.marchDestination.y !== coords?.y)) {
+        this.marchDestination = null;
+        setMarchTargetFieldHighlight(this.militaryPanel, false);
+      }
       this.syncMinimapFocusFromMarchTarget();
       this.syncIntelListFromMarchFormCoords();
     }
@@ -1829,22 +1931,72 @@ export class MainCityScene implements Scene {
     return this.militaryPanel.querySelector(`[data-field="${name}"]`);
   }
 
+  private addMarchUnit(): void {
+    const primary = this.militaryPanel.querySelector<HTMLElement>("[data-march-primary]");
+    const extras = this.militaryPanel.querySelector('[data-role="march-extra-troops"]');
+    if (!primary || !extras) return;
+    const selected = new Set([readMarchUnitCfgId(this.militaryPanel),
+      ...readMarchExtraTroops(this.militaryPanel).map(row => row.unitCfgId)]);
+    const roster = readyGarrison(this.session);
+    const row = primary.cloneNode(true) as HTMLElement;
+    const unit = row.querySelector<HTMLSelectElement>('[data-field="march-unit"]')!;
+    const count = row.querySelector<HTMLInputElement>('[data-field="march-count"]')!;
+    const choice = Array.from(unit.options).find(option => {
+      const id = Number(option.value);
+      return !selected.has(id) && roster.some(stack => stack.unit_cfg_id === id && (stack.count ?? 0) > 0);
+    });
+    if (!choice) return;
+    row.removeAttribute("data-march-primary");
+    row.setAttribute("data-march-extra", "");
+    unit.dataset.field = "march-extra-unit";
+    unit.value = choice.value;
+    count.dataset.field = "march-extra-count";
+    count.value = "1";
+    row.querySelector<HTMLButtonElement>('[data-action="march-remove-unit"]')!.hidden = false;
+    extras.append(row);
+    this.syncMilitaryPanel();
+    unit.focus();
+  }
+
+  private removeMarchUnit(button: HTMLElement): void {
+    const row = button.closest<HTMLElement>(".march-force");
+    if (!row) return;
+    const primaryUnit = this.field("march-unit");
+    const primaryCount = this.field("march-count");
+    if (row.hasAttribute("data-march-primary")) {
+      const next = this.militaryPanel.querySelector<HTMLElement>("[data-march-extra]");
+      if (!next || !primaryUnit || !primaryCount) return;
+      primaryUnit.value = next.querySelector<HTMLSelectElement>('[data-field="march-extra-unit"]')!.value;
+      primaryCount.value = next.querySelector<HTMLInputElement>('[data-field="march-extra-count"]')!.value;
+      next.remove();
+    } else {
+      row.remove();
+    }
+    this.syncMilitaryPanel();
+    primaryUnit?.focus();
+  }
+
+  private commanderForMarch(heroId: number): MarchCommander | null {
+    const roster = this.marchFormHeroes?.find(hero => hero.hero_id === heroId);
+    const detail = this.marchCommander?.heroId === heroId ? this.marchCommander : null;
+    if (!roster) return detail;
+    const bonuses = roster.attributes?.field_bonuses;
+    return {
+      heroId,
+      name: roster.template_name?.trim() || detail?.name || heroTemplateLabel(roster.template_cfg_id),
+      command: bonuses?.command ?? detail?.command ?? roster.attributes?.command,
+      attackBps: bonuses?.attack_bps ?? detail?.attackBps,
+      defenseBps: bonuses?.defense_bps ?? detail?.defenseBps,
+      force: detail?.force,
+      forceMax: detail?.forceMax,
+    };
+  }
+
   private syncMilitaryPanel(): void {
-    const troopsEl = this.militaryPanel.querySelector('[data-role="troops"]');
-    const marchEl = this.militaryPanel.querySelector('[data-role="march"]');
-    const hintEl = this.militaryPanel.querySelector('[data-role="march-target-hint"]');
-    if (troopsEl) {
-      troopsEl.textContent = `城内兵力：${this.session?.garrisonStatus === "ready" ? formatTroopStacks(this.session.cityTroops) : "待同步（请刷新）"}`;
-    }
+    const marchEl = this.militaryPanel.querySelector<HTMLElement>('[data-role="march"]');
     if (marchEl) {
-      marchEl.textContent = this.lastMarch ? formatMarchHint(this.lastMarch) : "暂无行军";
-    }
-    if (hintEl) {
-      const fields = this.militaryPanel.querySelector('[data-role="march-target-fields"]');
-      const highlighted = fields?.classList.contains("march-target-field-highlight");
-      hintEl.textContent = highlighted
-        ? "已填入所选格点的坐标。"
-        : "在地图上选择目标，或输入出征坐标。";
+      marchEl.hidden = !this.lastMarch;
+      marchEl.textContent = this.lastMarch ? formatMarchHint(this.lastMarch) : "";
     }
     const lastTroopsEl = this.militaryPanel.querySelector('[data-role="march-intel-last-troops"]');
     if (lastTroopsEl) {
@@ -1857,6 +2009,13 @@ export class MainCityScene implements Scene {
       cityY: this.session?.cityY,
       wallet: this.session?.wallet,
     });
+    const order = this.militaryPanel.querySelector('[data-role="march-order"]');
+    this.marchPreviewHeroId = Number(marchSnap.heroIdRaw);
+    if (order && this.militaryPanel.dataset.militaryView === "march" && !this.militaryPanel.classList.contains("hidden")) {
+      void this.refreshMarchCommander(this.marchPreviewHeroId);
+    }
+    const commander = this.commanderForMarch(this.marchPreviewHeroId);
+    const cap = marchCommandCapacity(this.session?.marchPlanning, commander);
     const troopReserve = buildMarchFormTroopReserveLine(
       marchSnap.marchCountRaw,
       readyGarrison(this.session),
@@ -1890,6 +2049,7 @@ export class MainCityScene implements Scene {
       toYRaw: marchSnap.toYRaw,
       marchCountRaw: marchSnap.marchCountRaw,
       unitCfgId: marchSnap.unitCfgId,
+      extraTroops: marchSnap.extraTroops,
       heroIdRaw: marchSnap.heroIdRaw,
       ownedHeroes: this.marchFormHeroes,
       localBusyHeroIds: this.marchLocalBusyHeroIds,
@@ -1897,10 +2057,25 @@ export class MainCityScene implements Scene {
       cityY: this.session?.cityY,
       cityTroops: readyGarrison(this.session),
     });
+    const ready = this.session?.garrisonStatus === "ready";
+    if (order && this.militaryPanel.dataset.militaryView === "march") {
+      syncMarchOrderPreview(this.militaryPanel, marchSnap, {
+        planning: this.session?.marchPlanning,
+        destination: this.marchDestination,
+        origin: this.session?.cityName,
+        cityTroops: readyGarrison(this.session), ready,
+        commander,
+        comparedCommander: this.commanderForMarch(this.marchComparedHeroId),
+        validation: marchValidated, nowMs: Date.now(),
+        unitArt: id => this.assets?.getImageForAsset(`unit.icon.${id}.v1`)?.img.src,
+        submitting: this.marchSubmitState === "submitting",
+      });
+    }
     syncMarchSubmitButton(
       this.militaryPanel,
       this.marchSubmitState,
-      marchFormAllowsSubmit(marchValidated, troopReserve),
+      marchFormAllowsSubmit(marchValidated, troopReserve) && (!order || ready) &&
+        (cap === undefined || (marchValidated.ok && marchValidated.marchCount <= cap)),
     );
     const preparedRecruit = this.gateway.preparedRecruit === true;
     const canRecruit = syncRecruitOrderPanel(this.militaryPanel, {
@@ -1938,18 +2113,7 @@ export class MainCityScene implements Scene {
     }
     syncMarchFormInlineFeedback(this.militaryPanel, this.marchFormFeedbackContext());
     syncMarchQueueBanner(this.militaryPanel, this.marchQueueBannerTarget);
-    const queueId = this.marchQueueBannerTarget?.march_id ?? null;
-    syncMarchFormReadonlyStripFromInput(this.militaryPanel, {
-      intelSelectedMarch: this.marchList.getSelectedMarch(),
-      queueBannerMarchId: queueId,
-      queueBannerMarch:
-        queueId != null ? this.minimapMarches.find((m) => m.march_id === queueId) ?? null : null,
-      formRoot: this.militaryPanel,
-      cityX: this.session?.cityX,
-      cityY: this.session?.cityY,
-      wallet: this.session?.wallet,
-      nowMs: this.marchClockMs,
-    });
+    syncMarchFormReadonlyStrip(this.militaryPanel, stripModel);
   }
 
   private marchFormFeedbackContext() {
@@ -3373,6 +3537,9 @@ export class MainCityScene implements Scene {
   }
 
   private resetMarchHeroTracking(): void {
+    this.marchCommander = this.marchCommanderRead = null;
+    this.marchDestination = null;
+    this.marchPreviewHeroId = this.marchComparedHeroId = this.marchDraftHeroId = 0;
     this.marchLocalBusyHeroIds = new Set();
     this.marchLocalHeroOrders = new Map();
     this.marchFormHeroes = [];
@@ -3487,6 +3654,7 @@ export class MainCityScene implements Scene {
 
   private applyCityStateFromFetch(state: CityStateSnapshot): void {
     if (!this.session) return;
+    this.session.marchPlanning = parseMarchPlanning(state.march_planning);
     if (!this.cityStateFetch.isCurrent(state)) return;
     if (this.gateway.preparedRecruit === true) {
       this.session.currentRecruitQueue = parseCurrentRecruitQueue(state.recruit_queue);
@@ -4172,10 +4340,43 @@ export class MainCityScene implements Scene {
 
   /** Every explicit entry refreshes the roster; never poll from render/sync. */
   private openMilitaryPanel(view: "recruit" | "march" = "march"): void {
+    if (view === "march" && this.militaryPanel.classList.contains("hidden")) this.marchCommanderRead = null;
     openCenterPanel(this.militaryPanel);
     this.selectMilitaryView(view);
     if (this.gateway.preparedRecruit === true) void this.cityStatePoll.pollOnce();
     void this.refreshMarchFormHeroes();
+  }
+
+  private async refreshMarchCommander(heroId: number): Promise<void> {
+    if (!Number.isSafeInteger(heroId) || heroId <= 0) {
+      this.marchCommander = this.marchCommanderRead = null;
+      return;
+    }
+    const session = this.session;
+    if (!session || !this.gateway.getHeroDetail) return;
+    const now = Date.now();
+    const refreshAfter = this.marchCommander?.heroId === heroId ? HERO_MARCH_FORCE_SNAPSHOT_MAX_AGE_MS : 20_000;
+    if (this.marchCommanderRead?.heroId === heroId && now - this.marchCommanderRead.startedAt < refreshAfter) return;
+    const actor = captureActor(this.gateway, () => this.session);
+    const read = { heroId, startedAt: now };
+    this.marchCommanderRead = read;
+    try {
+      const detail = await this.gateway.getHeroDetail(session.serverId, heroId) as HeroDetail;
+      if (!actor() || this.marchCommanderRead !== read || detail.hero_id !== heroId ||
+          Number(readMarchHeroIdRaw(this.militaryPanel)) !== heroId) return;
+      const bonuses = detail.attributes?.field_bonuses;
+      const force = detail.march_force;
+      this.marchCommander = { heroId, name: detail.template_name, command: bonuses?.command ?? detail.attributes?.command,
+        attackBps: bonuses?.attack_bps, defenseBps: bonuses?.defense_bps, force, forceMax: detail.march_force_max };
+      this.marchFormHeroes = this.marchFormHeroes.map(hero => hero.hero_id === heroId
+        ? { ...hero, attributes: detail.attributes ?? hero.attributes } : hero);
+      if (force != null && detail.march_force_max != null && detail.march_force_max > 0) {
+        writeHeroMarchForceSession(heroId, force, detail.march_force_max);
+      }
+      this.syncMilitaryPanel();
+    } catch {
+      // The next visible poll can retry. Submission remains server-authorized.
+    }
   }
 
   private async refreshMarchFormHeroes(): Promise<void> {
@@ -4186,23 +4387,29 @@ export class MainCityScene implements Scene {
     const actor = captureActor(this.gateway, () => this.session);
     const generation = this.marchSnapshotGeneration;
     const current = () => actor() && generation === this.marchSnapshotGeneration;
+    const ordersAtRead = new Map(this.marchLocalHeroOrders);
     this.marchHeroListLoading = true;
     try {
-      const res = (await this.gateway.listPlayerHeroes(sid)) as {
+      const res = (await this.gateway.listPlayerHeroes(sid, { pageSize: 0 })) as {
         heroes?: MarchHeroRow[];
       };
       if (!current()) return;
-      this.marchFormHeroes = mapListPlayerHeroesForMarch(res.heroes);
+      this.marchFormHeroes = mapListPlayerHeroesForMarch(res.heroes).map(hero => {
+        const id = hero.hero_id ?? 0;
+        const returnedDuringRead = ordersAtRead.has(id) && !this.marchLocalHeroOrders.has(id);
+        return { ...hero, attributes: parseHeroAttributes(hero.attributes),
+          status: returnedDuringRead && hero.status === HERO_STATUS_MARCH ? 0 : hero.status };
+      });
       const fromStatus = collectMarchBusyHeroIdsFromStatus(this.marchFormHeroes);
       for (const id of fromStatus) this.marchLocalBusyHeroIds.add(id);
       for (const h of this.marchFormHeroes) {
         const id = h.hero_id ?? 0;
-        if (id > 0 && (h.status ?? 0) === 1) {
+        if (id > 0 && (h.status ?? 0) === 1 && !this.marchLocalHeroOrders.has(id)) {
           this.marchLocalBusyHeroIds.delete(id);
-          this.marchLocalHeroOrders.delete(id);
         }
       }
-      syncMarchHeroSelect(this.militaryPanel, this.marchFormHeroes, this.marchLocalBusyHeroIds);
+      const draft = this.marchDraftHeroId;
+      syncMarchHeroSelect(this.militaryPanel, this.marchFormHeroes, this.marchLocalBusyHeroIds, draft, draft > 0);
     } catch {
       // 保留上次列表；出征仍可由网关报错兜底
     } finally {
@@ -4213,11 +4420,12 @@ export class MainCityScene implements Scene {
   }
 
   private async startMarch(): Promise<void> {
-    if (!this.session) return;
+    if (!this.session || this.marchSubmitState === "submitting") return;
     this.ensureMarchHeroActor();
     const unitCfgId = readMarchUnitCfgId(this.militaryPanel);
     const validated = validateMarchForm({
       unitCfgId,
+      extraTroops: readMarchExtraTroops(this.militaryPanel),
       toXRaw: (this.field("to-x") as HTMLInputElement)?.value ?? "",
       toYRaw: (this.field("to-y") as HTMLInputElement)?.value ?? "",
       marchCountRaw: (this.field("march-count") as HTMLInputElement)?.value ?? "",
@@ -4233,7 +4441,12 @@ export class MainCityScene implements Scene {
       this.renderHud();
       return;
     }
-    const { toX, toY, marchCount, heroId } = validated;
+    const { toX, toY, marchCount, heroId, troops } = validated;
+    const cap = marchCommandCapacity(this.session.marchPlanning, this.commanderForMarch(heroId));
+    if (cap !== undefined && marchCount > cap) {
+      setMarchFormErrorDisplay(this.militaryPanel, `这位将领最多可带 ${cap.toLocaleString("zh-CN")} 人。`);
+      return;
+    }
     const purposeRaw = Number((this.field("march-purpose") as HTMLSelectElement)?.value ?? PURPOSE_ATTACK);
     const purpose = [PURPOSE_ATTACK, 2, 3, 4].includes(purposeRaw) ? purposeRaw : PURPOSE_ATTACK;
     const session = this.session;
@@ -4243,7 +4456,6 @@ export class MainCityScene implements Scene {
     this.cityStateFetch.clear();
     const presentMarchResult = captureCenterPanelIntent(this.militaryPanel);
     setMarchFormErrorDisplay(this.militaryPanel, null);
-    const troops = [{ unit_cfg_id: unitCfgId, count: marchCount }];
     this.marchSubmitState = marchSubmitStateMachine(this.marchSubmitState, { type: "SUBMIT" });
     this.syncMilitaryPanel();
     this.renderHud();
@@ -4254,9 +4466,10 @@ export class MainCityScene implements Scene {
         toY,
         purpose,
         heroId,
-        troops.map((t) => ({ unit_cfg_id: t.unit_cfg_id ?? 1, count: t.count ?? 0 })),
+        troops,
       )) as { march?: MarchSummary; city_troops?: CityTroopStack[] };
       if (this.session !== session || !current()) return;
+      if (this.marchDraftHeroId === heroId) this.marchDraftHeroId = 0;
       this.cityStateFetch.clear();
       this.marchLocalBusyHeroIds.add(heroId);
       const marchId = res.march?.march_id;

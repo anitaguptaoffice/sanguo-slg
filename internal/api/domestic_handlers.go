@@ -7,6 +7,8 @@ import (
 	apicommon "github.com/anitaguptaoffice/sanguo-slg/internal/account/pb/sanguo/common/v1"
 	domesticv1 "github.com/anitaguptaoffice/sanguo-slg/internal/api/pb/sanguo/domestic/v1"
 	"github.com/anitaguptaoffice/sanguo-slg/internal/domestic"
+	"github.com/anitaguptaoffice/sanguo-slg/internal/hero"
+	"github.com/anitaguptaoffice/sanguo-slg/internal/military/march"
 	commonv1 "github.com/anitaguptaoffice/sanguo-slg/internal/platform/gateway/pb/sanguo/common/v1"
 	"github.com/anitaguptaoffice/sanguo-slg/internal/world"
 )
@@ -150,11 +152,32 @@ func (s *Server) handleGetCityState(ctx context.Context, pkt *commonv1.ClientPac
 		ProductionRates: walletProto(prod),
 		Garrison:        garrison,
 		RecruitQueue:    queue,
+		MarchPlanning:   cityMarchPlanning(city),
 	})
 	if err != nil {
 		return nil, err
 	}
 	return okResp(pkt.GetTraceId(), data), nil
+}
+
+func cityMarchPlanning(city *domestic.CityState) *domesticv1.MarchPlanning {
+	catalog := march.DefaultUnitCatalog()
+	bonus := int32(domestic.TechnicBonus(city, "march_speed_pct"))
+	var hall int32
+	if building := city.Buildings["hall"]; building != nil {
+		hall = building.Level
+	}
+	plan := &domesticv1.MarchPlanning{
+		TravelSecondsNumerator: march.TravelSecondsNumerator,
+		BaseCommandCapacity:    march.CommandCap(hall, int32(domestic.TechnicBonus(city, "command_add"))),
+		TroopsPerCommand:       march.CommandCapacityPerStat,
+		HeroForceCost:          hero.MarchForceMarchCost,
+	}
+	for id := int32(1); id <= 12; id++ { // The resident garrison and durable dispatch support these units.
+		speed := march.SpeedWithBonus(catalog[id].Speed, bonus)
+		plan.Units = append(plan.Units, &domesticv1.MarchUnitSpeed{UnitCfgId: id, Speed: int32(speed)})
+	}
+	return plan
 }
 
 func setBuildingUpgradeTimes(row *apicommon.CityBuilding, job *domestic.BuildJob) {

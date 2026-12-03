@@ -3,6 +3,7 @@ import {
   type MarchFormInlineFeedbackContext,
 } from "@/net/marchFormSummary";
 import { applyMarchTargetToForm } from "@/net/worldFormat";
+import { WORLD_MAP_COORD_MAX } from "@/net/marchFormValidation";
 
 /** sessionStorage：本会话最近一次出征目标格点（与 CLIENT-013 to_x/to_y 一致）。 */
 export const MARCH_TARGET_SESSION_KEY = "rxsg.client.marchTarget.last";
@@ -33,10 +34,9 @@ export function parseMarchTargetSessionValue(raw: string | null | undefined): Ma
   if (raw == null || raw === "") return null;
   try {
     const parsed = JSON.parse(raw) as { x?: unknown; y?: unknown };
-    const x = Number(parsed.x);
-    const y = Number(parsed.y);
-    if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
-    return { x: Math.trunc(x), y: Math.trunc(y) };
+    const x = parseMarchTargetCoordField(String(parsed.x ?? ""));
+    const y = parseMarchTargetCoordField(String(parsed.y ?? ""));
+    return x === null || y === null ? null : { x, y };
   } catch {
     return null;
   }
@@ -55,9 +55,9 @@ export function readMarchTargetSession(
 }
 
 export function parseMarchTargetCoordField(raw: string): number | null {
+  if (!raw.trim()) return null;
   const n = Number(raw);
-  if (!Number.isFinite(n)) return null;
-  return Math.trunc(n);
+  return Number.isInteger(n) && n >= 0 && n <= WORLD_MAP_COORD_MAX ? n : null;
 }
 
 /** 读取军事面板 to_x/to_y 当前值（未校验 session）。 */
@@ -182,7 +182,7 @@ export function applyMarchTargetAndRemember(
 
 export function restoreMarchTargetToForm(
   formRoot: ParentNode | null | undefined,
-  fallback: MarchTargetCoords = DEFAULT_MARCH_TARGET,
+  fallback: MarchTargetCoords | null = DEFAULT_MARCH_TARGET,
   storage: Pick<Storage, "getItem"> | null = typeof sessionStorage !== "undefined"
     ? sessionStorage
     : null,
@@ -193,14 +193,14 @@ export function restoreMarchTargetToForm(
     applyMarchTargetToForm(formRoot, target.x, target.y);
     return target;
   }
-  applyMarchTargetToForm(formRoot, fallback.x, fallback.y);
+  if (fallback) applyMarchTargetToForm(formRoot, fallback.x, fallback.y);
   return null;
 }
 
 /** session 预填 + 可选 CLIENT-048/089 即时反馈（CLIENT-145）。 */
 export function restoreMarchTargetPrefill(
   formRoot: ParentNode | null | undefined,
-  fallback: MarchTargetCoords,
+  fallback: MarchTargetCoords | null,
   storage: Pick<Storage, "getItem"> | null,
   feedback?: MarchFormInlineFeedbackContext,
 ): MarchTargetCoords | null {
@@ -211,12 +211,13 @@ export function restoreMarchTargetPrefill(
 
 export function clearMarchTargetFromForm(
   formRoot: ParentNode | null | undefined,
-  fallback: MarchTargetCoords = DEFAULT_MARCH_TARGET,
+  fallback: MarchTargetCoords | null = DEFAULT_MARCH_TARGET,
   storage: Pick<Storage, "removeItem"> | null = typeof sessionStorage !== "undefined"
     ? sessionStorage
     : null,
 ): void {
   clearMarchTargetSession(storage);
-  applyMarchTargetToForm(formRoot, fallback.x, fallback.y);
+  if (fallback) applyMarchTargetToForm(formRoot, fallback.x, fallback.y);
+  else for (const input of formRoot?.querySelectorAll<HTMLInputElement>('[data-field="to-x"], [data-field="to-y"]') ?? []) input.value = "";
   setMarchTargetFieldHighlight(formRoot, false);
 }

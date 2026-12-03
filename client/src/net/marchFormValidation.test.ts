@@ -26,7 +26,21 @@ describe("validateMarchForm", () => {
       toX: 0,
       toY: WORLD_MAP_COORD_MAX,
       marchCount: 30,
+      troops: [{ unit_cfg_id: 1, count: 30 }],
       heroId: 7,
+    });
+  });
+
+  it("combines valid stack counts and rejects duplicate or understocked units", () => {
+    const input = { ...base, cityTroops: [...base.cityTroops, { unit_cfg_id: 2, count: 10 }] };
+    expect(validateMarchForm({ ...input, extraTroops: [{ unitCfgId: 2, countRaw: "9" }] })).toMatchObject({
+      ok: true, marchCount: 39, troops: [{ unit_cfg_id: 1, count: 30 }, { unit_cfg_id: 2, count: 9 }],
+    });
+    expect(validateMarchForm({ ...input, extraTroops: [{ unitCfgId: 1, countRaw: "5" }] })).toMatchObject({
+      ok: false, message: expect.stringContaining("步兵已在编队中"),
+    });
+    expect(validateMarchForm({ ...input, extraTroops: [{ unitCfgId: 2, countRaw: "11" }] })).toMatchObject({
+      ok: false, message: expect.stringContaining("当前 10"),
     });
   });
 

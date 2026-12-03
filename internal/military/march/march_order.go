@@ -40,10 +40,7 @@ func BeginMarch(
 		return nil, err
 	}
 	dist := GridDistance(req.FromX, req.FromY, req.ToX, req.ToY)
-	speed := EffectiveMarchSpeed(catalog, troops)
-	if req.SpeedPct > 0 {
-		speed = speed * int(100+req.SpeedPct) / 100
-	}
+	speed := SpeedWithBonus(EffectiveMarchSpeed(catalog, troops), req.SpeedPct)
 	sec := MarchDurationSec(dist, speed)
 	depart := now
 	arrive := depart.Add(time.Duration(sec) * time.Second)
