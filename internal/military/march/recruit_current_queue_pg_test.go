@@ -2,6 +2,7 @@ package march
 
 import (
 	"errors"
+	"math"
 	"os"
 	"testing"
 	"time"
@@ -29,9 +30,14 @@ func TestPGCurrentRecruitQueuePromotion(t *testing.T) {
 	initial := read()
 	if initial.HasMore || len(initial.Jobs) != 2 ||
 		initial.Jobs[0].QueueID != active.queueID || initial.Jobs[0].Status != 1 ||
+		!initial.Jobs[0].StartAt.Equal(active.qstart) ||
 		initial.Jobs[1].QueueID != waiting.queueID || initial.Jobs[1].Status != 0 ||
 		!initial.Jobs[1].FinishAt.Equal(waiting.qfinish) {
 		t.Fatalf("due but unprocessed work must still appear, retained terminal work must not: %#v", initial)
+	}
+	if initial.ServerNow.IsZero() || len(initial.Rules) != 12 || initial.Rules[11].UnitCfgID != 12 ||
+		initial.Rules[0].SecondsPerUnit <= 0 || initial.Rules[0].MaxCount >= math.MaxInt32-5 {
+		t.Fatalf("missing clock, trade rules or reserved capacity: %#v", initial)
 	}
 	o, a, ctx, participant := completionParticipant(t, binding, profile, catalog)
 	got, err := completeUnderCityLock(ctx, a, binding, participant, completionCandidate(active))
@@ -39,12 +45,13 @@ func TestPGCurrentRecruitQueuePromotion(t *testing.T) {
 	baseOK(t, o.Commit(ctx))
 
 	after := read() // New bound read transaction.
-	var liveFinish time.Time
+	var liveStart, liveFinish time.Time
 	var ready int32
 	o, a, ctx, _ = completionParticipant(t, binding, profile, catalog)
-	baseOK(t, a.Scan(ctx, binding, `SELECT finish_at,(SELECT count FROM city_troop WHERE server_id=1 AND city_id=100 AND unit_cfg_id=1)
- FROM work_queue WHERE server_id=1 AND queue_id=41`, nil, &liveFinish, &ready))
+	baseOK(t, a.Scan(ctx, binding, `SELECT start_at,finish_at,(SELECT count FROM city_troop WHERE server_id=1 AND city_id=100 AND unit_cfg_id=1)
+ FROM work_queue WHERE server_id=1 AND queue_id=41`, nil, &liveStart, &liveFinish, &ready))
 	if len(after.Jobs) != 1 || after.Jobs[0].QueueID != waiting.queueID || after.Jobs[0].Status != 1 ||
+		!after.Jobs[0].StartAt.Equal(liveStart) ||
 		!after.Jobs[0].FinishAt.Equal(liveFinish) || after.Jobs[0].FinishAt.Equal(waiting.rfinish) ||
 		ready != int32(5)+active.count {
 		t.Fatalf("missing actual promotion or ordinary ready credit: %#v, %v, %d", after, liveFinish, ready)

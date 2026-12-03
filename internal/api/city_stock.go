@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"time"
 
+	commonv1 "github.com/anitaguptaoffice/sanguo-slg/internal/account/pb/sanguo/common/v1"
 	domesticv1 "github.com/anitaguptaoffice/sanguo-slg/internal/api/pb/sanguo/domestic/v1"
 	"github.com/anitaguptaoffice/sanguo-slg/internal/platform/recruittx"
 )
@@ -92,11 +93,20 @@ func (g *recruitGeneration) readCityMilitary(ctx context.Context, pc PlayerConte
 	}
 	current, queueErr := bundle.military.ReadCurrentRecruitQueue(ctx, access, pc.ServerID, pc.PlayerID, cityID)
 	if queueErr == nil {
-		out.queue = &domesticv1.CurrentRecruitQueue{HasMore: current.HasMore}
+		out.queue = &domesticv1.CurrentRecruitQueue{HasMore: current.HasMore, ServerNowMs: current.ServerNow.UnixMilli()}
 		for _, job := range current.Jobs {
 			out.queue.Jobs = append(out.queue.Jobs, &domesticv1.CurrentRecruitJob{
 				QueueId: job.QueueID, UnitCfgId: job.UnitCfgID, Count: job.Count,
 				Status: int32(job.Status), FinishAtMs: job.FinishAt.UnixMilli(),
+				StartAtMs: job.StartAt.UnixMilli(),
+			})
+		}
+		for _, rule := range current.Rules {
+			out.queue.Rules = append(out.queue.Rules, &domesticv1.CurrentRecruitRule{
+				UnitCfgId: rule.UnitCfgID, SecondsPerUnit: rule.SecondsPerUnit, MaxCount: rule.MaxCount,
+				CostPerUnit: &commonv1.ResourceWallet{
+					Food: rule.Cost.Food, Wood: rule.Cost.Wood, Iron: rule.Cost.Iron, Stone: rule.Cost.Stone,
+				},
 			})
 		}
 	}

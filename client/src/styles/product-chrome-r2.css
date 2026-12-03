@@ -763,3 +763,161 @@
     max-height: min(calc(100dvh - 135px), 690px) !important;
   }
 }
+
+#layout-frame [data-center-panel="military"] .military-view-switch {
+  display: grid;
+  grid-template-columns: repeat(2,minmax(0,1fr));
+  gap: 4px;
+  margin: 12px 0;
+  padding: 4px;
+  border-radius: 7px;
+  background: #ddd6c3;
+}
+#layout-frame [data-center-panel="military"] .military-view-switch button {
+  min-height: 40px;
+  border-color: transparent !important;
+  font-weight: 700;
+}
+#layout-frame [data-center-panel="military"] .military-march-section {
+  display: grid;
+  grid-template-columns: repeat(2,minmax(0,1fr));
+  gap: 9px 12px;
+}
+#layout-frame [data-center-panel="military"] .military-march-section > :not(label) { grid-column: 1 / -1; }
+#layout-frame [data-center-panel="military"] label { display: grid; gap: 4px; min-width: 0; }
+#layout-frame [data-center-panel="military"] .march-target-fields { display: grid; gap: 12px; grid-template-columns: repeat(2,minmax(0,1fr)); }
+#layout-frame [data-center-panel="military"] :is(.march-target-fields input, select, [data-field="recruit-count"], [data-field="march-count"]) { width: 100%; }
+#layout-frame [data-center-panel="military"][data-military-view] {
+  width: min(800px,calc(100% - 24px));
+  bottom: auto;
+  max-height: calc(100% - var(--sg-city-hud-height,54px) - var(--sg-city-nav-height,54px) - 12px);
+}
+#layout-frame [data-center-panel="military"] .military-recruit-section:not([hidden]) {
+  display: grid;
+  grid-template-columns: minmax(0,1.38fr) minmax(0,1fr);
+  gap: 14px 20px;
+  align-items: start;
+}
+.military-recruit-section h4 {
+  margin: 0 0 8px;
+  color: var(--panel-accent);
+  font: 700 17px/1.25 var(--sg-serif);
+}
+.recruit-roster { grid-area: 1 / 1; }
+.recruit-unit-cards { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 6px; }
+#layout-frame [data-center-panel="military"] .recruit-unit-cards button {
+  display: grid;
+  grid-template-columns: 36px minmax(0,1fr);
+  align-items: center;
+  min-height: 54px;
+  gap: 5px;
+  padding: 5px;
+  text-align: left;
+  border: 1px solid var(--panel-rule);
+  background: var(--panel-white);
+  white-space: normal;
+}
+#layout-frame [data-center-panel="military"] .recruit-unit-cards button[aria-pressed="true"] {
+  border-color: #bd9763 !important;
+  background: var(--panel-accent) !important;
+  color: #fff2d6 !important;
+  box-shadow: inset 0 0 0 1px #bd9763;
+}
+#layout-frame [data-center-panel="military"] .recruit-unit-cards button[data-availability="unavailable"] { color: var(--panel-muted); }
+.recruit-unit-cards img { object-fit: contain; }
+.recruit-unit-cards img[hidden] { display: none; }
+.recruit-unit-cards button:has(img[hidden]) > span { grid-column: 1 / -1; padding-inline: 4px; }
+.recruit-unit-cards strong,.recruit-unit-cards small { display: block; }
+.recruit-unit-cards strong { font: 700 13px/1.25 var(--sg-sans); }
+.recruit-unit-cards small { margin-top: 3px; color: var(--panel-muted); font: 12px/1.25 var(--sg-sans); }
+.recruit-unit-cards button[aria-pressed="true"] small { color: #f0dcba; }
+.recruit-order {
+  grid-area: 1 / 2 / 3;
+  padding: 12px;
+  border: 1px solid var(--panel-rule);
+  border-radius: 8px;
+  background: var(--panel-white);
+}
+#layout-frame [data-center-panel="military"] .recruit-order [data-action="recruit"] { width: 100%; margin-top: 0; }
+.recruit-order h4 [data-role="recruit-order-unit"] { color: var(--panel-accent); margin-right: 0.4em; }
+.recruit-quantity {
+  display: grid;
+  grid-template-columns: minmax(0,1fr) minmax(88px,1fr);
+  gap: 2px 8px;
+  align-items: center;
+}
+.recruit-quantity label { font-weight: 650; }
+.recruit-quantity > span { grid-column: 1 / -1; color: var(--panel-muted); font-size: 12px; }
+.recruit-quantity-control { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 4px; }
+.recruit-quantity-control input, .recruit-quantity-control button { min-height: 40px; }
+.recruit-resource-cost {
+  display: grid;
+  grid-template-columns: repeat(4,minmax(0,1fr));
+  gap: 5px;
+  margin: 9px 0;
+}
+.recruit-resource-cost > div { padding: 5px 4px; border-radius: 4px; background: #e8e1cf; overflow-wrap: anywhere; }
+.recruit-resource-cost dt { font-size: 11px; color: var(--panel-muted); }
+.recruit-resource-cost dd { margin: 0; font-size: 13px; }
+.recruit-resource-cost small { display: block; font-size: 11px; line-height: 1.25; }
+.recruit-resource-cost small:empty { display: none; }
+.recruit-resource-cost [data-short="true"] { background: #f4e0d5; color: #8d3326; }
+.recruit-duration { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; margin-bottom: 8px; }
+.recruit-duration strong { font-size: 16px; color: var(--panel-accent); }
+.recruit-order-limit { margin: 5px 0; color: var(--panel-red); font-size: 12px; }
+.recruit-submit-status { margin: 5px 0; color: var(--panel-muted); font-size: 12px; }
+.recruit-submit-status:empty { display: none; }
+#layout-frame [data-center-panel="military"] .recruit-retry:not([hidden]) {
+  padding: 4px 0; margin-top: 3px; border: 0 !important; background: none !important; color: var(--panel-accent); text-decoration: underline;
+}
+.recruit-activity { grid-area: 2 / 1; border-top: 1px solid var(--panel-rule); padding-top: 10px; min-width: 0; }
+#layout-frame [data-center-panel="military"] .military-recruit-queue { margin: 0; padding: 0; }
+#layout-frame [data-center-panel] .queue-list .recruit-training-row {
+  display: grid;
+  grid-template-columns: minmax(0,1fr) auto;
+  gap: 4px 8px;
+  align-items: center;
+  margin: 0;
+  padding: 7px 10px;
+  min-height: 0;
+}
+.recruit-training-row .recruit-queue-timing { color: var(--panel-muted); font-size: 12px; text-align: right; }
+.recruit-training-row progress {
+  grid-column: 1 / -1;
+  width: 100%;
+  height: 7px;
+  border: 0;
+  border-radius: 8px;
+  overflow: hidden;
+  appearance: none;
+  background: #ded4bf;
+}
+.recruit-training-row progress[hidden] { display: none; }
+.recruit-training-row progress::-webkit-progress-bar { background: #ded4bf; }
+.recruit-training-row progress::-webkit-progress-value { background: #386553; }
+.recruit-training-row progress::-moz-progress-bar { background: #386553; }
+
+#layout-frame [data-center-panel="military"] [data-action][aria-pressed="true"] {
+  background: var(--panel-accent);
+  color: #fff2d6;
+}
+#layout-frame [data-center-panel="military"] :is(section, select)[hidden] { display: none !important; }
+@media (max-width: 740px) {
+  #layout-frame [data-center-panel="military"] .military-recruit-section:not([hidden]) { grid-template-columns: 1fr; gap: 10px; }
+  .military-recruit-section > :is(.recruit-roster,.recruit-order,.recruit-activity) { grid-area: auto; }
+  #layout-frame [data-center-panel="military"] .recruit-unit-cards button { min-height: 45px; grid-template-columns: 30px minmax(0,1fr); }
+  .recruit-unit-cards img { width: 30px; height: 30px; }
+}
+@media (max-width: 740px) and (orientation: portrait) {
+  #layout-frame.main-city-frame.layout-narrow .military-panel[data-center-panel="military"] {
+    top: calc(var(--sg-city-hud-height) + 7px) !important;
+    right: 7px !important;
+    left: 7px !important;
+    width: auto !important;
+    max-width: none !important;
+    bottom: auto !important;
+    max-height: calc(100% - var(--sg-city-hud-height) - var(--sg-city-nav-height) - 14px) !important;
+    transform: none;
+  }
+  #layout-frame [data-center-panel="military"] .military-view-switch button { min-height: 44px; }
+}

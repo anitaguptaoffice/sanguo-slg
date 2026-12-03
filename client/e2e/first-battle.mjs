@@ -2,6 +2,7 @@
  * APP_URL, DATABASE_URL, and optional PSQL_PATH, CHROMIUM_PATH, SCREENSHOT_DIR.
  * Set COURTYARD_ONLY=1 to verify hall and building progress, unlocks and outer-city navigation.
  * Set CIVIC_ONLY=1 to verify the hall's civic controls after founding a city.
+ * Set RECRUIT_ONLY=1 to verify the barracks roster and training queue.
  * Set WALL_ONLY=1 to verify defense construction and wounded troop recovery.
  * Set ACADEMY_ONLY=1 to verify the technology catalog and research queue.
  * Set MARKET_ONLY=1 to verify trading, delivery and warehouse protection.
@@ -22,6 +23,7 @@ const login = "battle_" + randomUUID().replaceAll("-", "").slice(0, 16);
 const password = randomUUID();
 const evidence = { login, steps: [] };
 const troopCount = 140;
+const recruitOnly = process.env.RECRUIT_ONLY === "1";
 
 function sql(query, params = {}) {
   assert(process.env.DATABASE_URL, "DATABASE_URL must point to the disposable game database");
@@ -786,35 +788,126 @@ async function openSpeedupBag() {
   await bag.locator(".product-panel-close").click();
 }
 
-async function recruit(player) {
-  await toolbar("toggle-hero");
-  await field("template-select").selectOption("1035");
-  await action("recruit-hero").click();
-  const hero = await until("the recruited general", () => sql(
-    "SELECT hero_id FROM player_hero WHERE server_id=1 AND player_id=:'player' AND template_cfg_id=1035", { player }));
-  step("recruited general", { hero });
-  await toolbar("toggle-military");
-  await field("unit").selectOption("1");
-  await field("recruit-count").fill(String(troopCount));
-  await action("recruit").click();
-  const queue = await until("the real recruit receipt", () => sql(
-    "SELECT r.queue_id FROM mil_recruit_receipt r JOIN mil_recruit_origin o USING(server_id,queue_id) WHERE r.server_id=1 AND o.player_id=:'player' AND r.unit_cfg_id=1 AND r.count=:'count'", { player, count: troopCount }));
-  // Move the receipt and queue together, retaining the original cost and duration.
-  const completedClock = sql(`
+async function openBarracksRecruit() {
+  await action("open-courtyard-barracks").click();
+  await action("open-barracks-recruit").click();
+  await action("recruit-max").waitFor({ state: "visible" });
+}
+
+async function recruitReceipt(player, unit, count) {
+  return until("the real recruit receipt", () => sql(`
+    SELECT r.queue_id FROM mil_recruit_receipt r JOIN mil_recruit_origin o USING(server_id,queue_id)
+    WHERE r.server_id=1 AND o.player_id=:'player' AND r.unit_cfg_id=:'unit' AND r.count=:'count'`,
+    { player, unit, count }));
+}
+
+function shiftActiveRecruit(player, queue, seconds) {
+  // Move the receipt and queue together in the disposable database.
+  const shifted = sql(`
     WITH shifted AS (
-      UPDATE mil_recruit_receipt r SET accepted_at=accepted_at-interval '2 days',
-        initial_start_at=initial_start_at-interval '2 days', initial_finish_at=initial_finish_at-interval '2 days'
+      UPDATE mil_recruit_receipt r SET accepted_at=accepted_at-make_interval(secs=>:'seconds'),
+        initial_start_at=initial_start_at-make_interval(secs=>:'seconds'),
+        initial_finish_at=initial_finish_at-make_interval(secs=>:'seconds')
       FROM mil_recruit_origin o WHERE (r.server_id,r.queue_id)=(o.server_id,o.queue_id)
         AND r.server_id=1 AND o.player_id=:'player' AND r.queue_id=:'queue'
       RETURNING r.initial_start_at, r.initial_finish_at
     )
     UPDATE work_queue SET start_at=shifted.initial_start_at, finish_at=shifted.initial_finish_at
       FROM shifted WHERE server_id=1 AND player_id=:'player' AND queue_id=:'queue' AND status=1
-      RETURNING queue_id;`, { player, queue });
-  assert.equal(completedClock, queue);
+      RETURNING queue_id;`, { player, queue, seconds });
+  assert.equal(shifted, queue);
+}
+
+async function recruit(player) {
+  let hero = null;
+  if (!recruitOnly) {
+    await toolbar("toggle-hero");
+    await field("template-select").selectOption("1035");
+    await action("recruit-hero").click();
+    hero = await until("the recruited general", () => sql(
+      "SELECT hero_id FROM player_hero WHERE server_id=1 AND player_id=:'player' AND template_cfg_id=1035", { player }));
+    step("recruited general", { hero });
+    await page.locator('[data-center-panel="hero"] .product-panel-close').click();
+  }
+  if (recruitOnly) await openBarracksRecruit();
+  else await toolbar("toggle-military");
+  const cards = role("recruit-unit-cards").getByRole("button");
+  const unit = id => cards.and(page.locator(`[data-unit="${id}"]`));
+  const cost = key => page.locator(`[data-recruit-resource="${key}"] strong`);
+  const duration = role("recruit-order-duration");
+  const queueList = role("military-recruit-queue-list");
+  const row = id => queueList.locator(`[data-queue-id="${id}"]`);
+  const count = field("recruit-count");
+  assert.equal(await cards.count(), 12);
+  await unit(12).click();
+  assert.equal(await unit(12).getAttribute("aria-pressed"), "true");
+  await unit(12).locator("img").evaluate(img => img.decode());
+  await count.fill("1");
+  const iron = Number((await cost("iron").innerText()).replaceAll(",", ""));
+  const firstDuration = await duration.innerText();
+  assert(iron > 0);
+  await count.fill("2");
+  assert.equal(await cost("iron").innerText(), (2 * iron).toLocaleString("zh-CN"));
+  assert.notEqual(await duration.innerText(), firstDuration);
+  await count.fill("100000");
+  assert(await action("recruit").isDisabled());
+  assert(await page.locator('[data-recruit-resource="food"][data-short="true"] small').isVisible());
+  await action("recruit-max").click();
+  assert(await action("recruit").isEnabled());
+  assert.match(await role("recruit-order-maximum").innerText(), new RegExp(Number(await count.inputValue()).toLocaleString("zh-CN")));
+  step("roster changes cost and duration and shows exact shortage and maximum", { units: 12 });
+
+  await unit(1).click();
+  await count.fill(String(troopCount));
+  await action("recruit").click();
+  const queue = await recruitReceipt(player, 1, troopCount);
+  const progress = row(queue).locator("progress");
+  await progress.waitFor();
+  let waiting = null;
+  if (recruitOnly) {
+    await unit(12).click();
+    await count.fill("2");
+    await action("recruit").click();
+    waiting = await recruitReceipt(player, 12, 2);
+    await row(waiting).filter({ hasText: "等待" }).waitFor();
+    assert(!(await row(waiting).locator("progress").isVisible()));
+    shiftActiveRecruit(player, queue, 1500);
+
+    await chooseServer();
+    await action("login-existing").click();
+    await page.locator(".main-city-toolbar").waitFor();
+    await openBarracksRecruit();
+    await progress.waitFor();
+    await row(waiting).filter({ hasText: "等待" }).waitFor();
+    const before = await progress.evaluate(el => el.value);
+    assert(before >= 0.35 && before < 0.4, `must use stored start and finish after reload: ${before}`);
+    await until("training meter advances with time", async () => (await progress.evaluate(el => el.value)) > before);
+    await shot("barracks-desktop");
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.waitForFunction(() => document.querySelector("#city-stage").getBoundingClientRect().height > 700);
+    assert(await unit(1).isVisible() && await action("recruit").isVisible());
+    await shot("barracks-portrait");
+    await progress.scrollIntoViewIfNeeded();
+    const phoneQueue = await progress.boundingBox();
+    assert(phoneQueue && phoneQueue.x >= 0 && phoneQueue.x + phoneQueue.width <= 390);
+    await shot("barracks-portrait-queue");
+    await unit(12).click();
+    await count.fill("3");
+    assert.equal(await cost("iron").innerText(), (3 * iron).toLocaleString("zh-CN"));
+    await page.setViewportSize({ width: 1600, height: 900 });
+    step("active and waiting batches survive reload and meter advances", { queue, waiting, progress: before });
+  }
+
+  shiftActiveRecruit(player, queue, 172800);
   await until("scheduler credit for the new troops", () => sql(
     "SELECT queue_id FROM work_queue WHERE server_id=1 AND player_id=:'player' AND queue_id=:'queue' AND status=2", { player, queue }));
-  step("trained troops", { queue, count: troopCount });
+  await row(queue).waitFor({ state: "detached" });
+  if (waiting) await row(waiting).locator("progress").waitFor();
+  await until("newly trained soldiers on the roster", async () =>
+    (await unit(1).locator("small").innerText()).includes(`城内 ${troopCount}`));
+  step(waiting ? "trained troops appear and the waiting batch starts" : "trained troops appear on the roster",
+    { queue, waiting, count: troopCount });
+  await page.locator('[data-center-panel="military"] .product-panel-close').click();
   return hero;
 }
 
@@ -900,6 +993,10 @@ try {
     assert.equal(await role("outer-hall-limit").innerText(), "田地等级上限 3 级");
     await action("toggle-city-scene").click();
     await action("open-courtyard-hall").waitFor();
+  } else if (recruitOnly) {
+    await verifyCourtyardUpgrade(player);
+    await verifyCourtyardGrowth(player);
+    await recruit(player);
   } else if (process.env.WALL_ONLY === "1") {
     await verifyCourtyardUpgrade(player);
     await verifyCourtyardGrowth(player);
