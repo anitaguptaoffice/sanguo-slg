@@ -38,7 +38,10 @@ export class MainCityDomesticSlotStrip {
   private heading!: HTMLElement;
   private count!: HTMLElement;
   private portrait?: MediaQueryList;
+  private directoryButton!: HTMLButtonElement;
   private outerHeading!: HTMLElement;
+  private courtyardDirectory = false;
+  private directoryOpen = false;
   private previousMode?: CitySceneMode;
   private readonly buttons = new Map<string, HTMLButtonElement>();
   private selectedSlotKey: string | null = null;
@@ -69,7 +72,13 @@ export class MainCityDomesticSlotStrip {
           <button type="button" data-action="outer-open-hall">查看官府</button>
         </div>
       </header>
+      <button type="button" class="city-directory-toggle" data-action="toggle-city-directory" aria-expanded="false" aria-controls="city-building-directory">建筑</button>
       <nav id="city-building-directory" class="${DOMESTIC_SLOT_STRIP_SELECTOR.slice(1)}" data-role="main-city-slot-overlay" aria-label="建筑捷径"></nav>`;
+    this.directoryButton = this.root.querySelector(".city-directory-toggle")!;
+    this.directoryButton.addEventListener("click", () => {
+      this.directoryOpen = !this.directoryOpen;
+      this.render();
+    });
     this.heading = this.root.querySelector("h2")!;
     this.count = this.root.querySelector(".city-directory-heading span")!;
     this.outerHeading = this.root.querySelector('[data-role="outer-city-heading"]')!;
@@ -102,6 +111,13 @@ export class MainCityDomesticSlotStrip {
     return this.selectedSlotKey;
   }
 
+  setCourtyardDirectory(visible: boolean): void {
+    if (this.courtyardDirectory === visible) return;
+    this.courtyardDirectory = visible;
+    this.directoryOpen = false;
+    this.root.classList.toggle("city-shortcuts--courtyard", visible);
+  }
+
   sync(): void {
     this.render();
   }
@@ -115,10 +131,18 @@ export class MainCityDomesticSlotStrip {
     const now = Date.now();
     const mode = this.getMode();
     const outer = mode === "outer";
+    const courtyardDirectory = !outer && this.courtyardDirectory;
     this.root.classList.toggle("city-shortcuts--outer", outer);
     if (this.outerHeading.hidden === outer) this.outerHeading.hidden = !outer;
     let cells: SlotCell[];
-    if (outer || this.portrait?.matches) {
+    const directoryHidden = courtyardDirectory && !this.directoryOpen;
+    if (scrollHost.hidden !== directoryHidden) scrollHost.hidden = directoryHidden;
+    if (this.directoryButton.hidden === courtyardDirectory) this.directoryButton.hidden = !courtyardDirectory;
+    const expanded = String(this.directoryOpen);
+    if (this.directoryButton.getAttribute("aria-expanded") !== expanded) {
+      this.directoryButton.setAttribute("aria-expanded", expanded);
+    }
+    if (outer || courtyardDirectory || this.portrait?.matches) {
       const slots = citySlotsForMode(mode);
       const hallLevel = buildingBySlot(session?.buildings, "hall")?.level ?? 0;
       let built = 0;
@@ -146,9 +170,7 @@ export class MainCityDomesticSlotStrip {
           title: `${cell.title} · 全城${resource} ${production}`,
           outer: {
             resource, production, art: this.getSlotArt?.(slot, level),
-            progress: active && building?.upgrade_started_at_ms && building.upgrade_finish_at_ms
-              ? upgradeProgressRatio({ startedAtMs: building.upgrade_started_at_ms, finishAtMs: building.upgrade_finish_at_ms }, now)
-              : null,
+            progress: active && building ? upgradeProgressRatio(building, now) : null,
           },
         };
       });

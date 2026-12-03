@@ -2,9 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   formatSlotOverlayLabel,
   formatUpgradeRemainingAbbrev,
-  initialUpgradeProgressAnchor,
   queueBuildRowDomId,
-  syncUpgradeProgressAnchor,
   upgradeProgressRatio,
 } from "@/net/mainCitySlotUpgrade";
 
@@ -35,23 +33,18 @@ describe("mainCitySlotUpgrade", () => {
     expect(formatUpgradeRemainingAbbrev(now - 1, now)).toBeNull();
   });
 
-  it("computes progress ratio from anchor", () => {
-    const anchor = initialUpgradeProgressAnchor(now + 120_000, now);
-    expect(upgradeProgressRatio(anchor, now)).toBeCloseTo(0.5, 5);
-    expect(upgradeProgressRatio(anchor, now + 60_000)).toBeCloseTo(0.75, 5);
-    expect(upgradeProgressRatio(anchor, now + 120_000)).toBe(1);
-    expect(upgradeProgressRatio(anchor, now - 60_000)).toBeCloseTo(0.25, 5);
+
+  it("uses the actual start on first render, refresh and speedup", () => {
+    const building = { upgrade_started_at_ms: now, upgrade_finish_at_ms: now + 120_000 };
+    expect(upgradeProgressRatio(building, now)).toBe(0);
+    expect(upgradeProgressRatio(building, now + 30_000)).toBe(0.25);
+    expect(upgradeProgressRatio({ ...building }, now + 60_000)).toBe(0.5);
+    expect(upgradeProgressRatio({ ...building, upgrade_finish_at_ms: now + 60_000 }, now + 30_000)).toBe(0.5);
+    expect(upgradeProgressRatio(building, now + 120_000)).toBe(1);
   });
 
-  it("preserves startedAt on speedup finish change", () => {
-    const finishBefore = now + 120_000;
-    let anchor = syncUpgradeProgressAnchor(undefined, finishBefore, now);
-    expect(anchor).toBeDefined();
-    const started = anchor!.startedAtMs;
-    const finishAfter = now + 60_000;
-    anchor = syncUpgradeProgressAnchor(anchor, finishAfter, now + 10_000);
-    expect(anchor?.startedAtMs).toBe(started);
-    expect(anchor?.finishAtMs).toBe(finishAfter);
-    expect(upgradeProgressRatio(anchor!, now + 10_000)).toBeGreaterThan(0.5);
+  it("has no numeric progress on old snapshots with unknown start", () => {
+    expect(upgradeProgressRatio({ upgrade_finish_at_ms: now + 90_000 }, now)).toBeNull();
+    expect(upgradeProgressRatio({ upgrade_started_at_ms: now, upgrade_finish_at_ms: now }, now)).toBeNull();
   });
 });

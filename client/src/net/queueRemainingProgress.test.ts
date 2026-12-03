@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
   formatQueueRemainingProgress,
-  inferBuildUpgradeStartedAtMs,
   renderQueueRemainingProgressMarkup,
 } from "@/net/queueRemainingProgress";
 
@@ -38,16 +37,5 @@ describe("formatQueueRemainingProgress", () => {
     expect(markup).toContain("queue-row-eta-line");
     expect(markup).toContain("queue-row-countdown");
     expect(markup).not.toContain("queue-row-progress-bar");
-  });
-
-  it("inferBuildUpgradeStartedAtMs uses cfg duration", () => {
-    const finish = 1_000_000;
-    const started = inferBuildUpgradeStartedAtMs({
-      slot_key: "farm",
-      building_cfg_id: 2,
-      level: 1,
-      upgrade_finish_at_ms: finish,
-    });
-    expect(started).toBe(finish - 67_000);
   });
 });

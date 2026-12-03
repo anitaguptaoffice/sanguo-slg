@@ -1,5 +1,6 @@
 /** Run against the built client and its disposable PostgreSQL 17 game database.
  * APP_URL, DATABASE_URL, and optional PSQL_PATH, CHROMIUM_PATH, SCREENSHOT_DIR.
+ * Set COURTYARD_ONLY=1 to verify hall and building progress, unlocks and outer-city navigation.
  * Set OUTER_ONLY=1 to verify the resource plots and their construction progress.
  * Only the new player's recruit clock is advanced. The march runs on the game clock.
  */
@@ -149,6 +150,166 @@ async function inspectFirstCityPanels() {
   await roster.locator(".product-panel-close").click();
   await page.setViewportSize({ width: 1600, height: 900 });
   step("first-city panels", { catalog: 28, shopItem: 2001, monarchTemplate: 9900 });
+}
+
+async function verifyCourtyardUpgrade(player) {
+  const hall = action("open-courtyard-hall");
+  const level = role("courtyard-hall-level");
+  const detail = role("courtyard-hall-detail");
+  const progress = role("courtyard-hall-progress");
+  const directory = page.getByRole("navigation", { name: "内城建筑" });
+  const panel = page.locator(".building-panel");
+  const wood = page.locator('[data-resource="wood"] .hud-resource-amount');
+  const readWood = async () => Number((await wood.innerText()).replaceAll(",", ""));
+  await hall.waitFor();
+  await hall.locator("img").evaluate(image => image.decode());
+  assert.equal(await level.innerText(), "1 级");
+  assert(!(await directory.isVisible()));
+  await shot("courtyard-desktop");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.waitForFunction(() => document.querySelector("#city-stage").getBoundingClientRect().height > 700);
+  await hall.waitFor();
+  await shot("courtyard-portrait");
+  const woodBefore = await readWood();
+  await hall.click();
+  await role("build-unlock").filter({ hasText: "完工后可建军营、客栈" }).waitFor();
+  await page.keyboard.press("Escape");
+  assert(await hall.evaluate(el => el === document.activeElement), "closing the panel must return keyboard focus to the hall");
+  await hall.click();
+  await shot("courtyard-upgrade");
+  await action("confirm-upgrade").click();
+  await role("build-preview").filter({ hasText: "升级进行中" }).waitFor();
+  await panel.locator(".product-panel-close").click();
+
+  const readProgress = () => progress.evaluate(el => el.value);
+  const [start, finish] = sql(`
+    SELECT floor(extract(epoch FROM start_at)*1000)::bigint, floor(extract(epoch FROM finish_at)*1000)::bigint
+    FROM work_queue WHERE server_id=1 AND player_id=:'player' AND queue_type=1 AND status=1 AND payload->>'slot'='hall'
+  `, { player }).split("|").map(Number);
+  assert(start > 0 && finish > start);
+  await progress.waitFor();
+  assert((await readProgress()) < 0.25, "a newly started upgrade must not appear half finished");
+  assert(await readWood() < woodBefore, "wood debit must be visible");
+  await shot("courtyard-building-portrait");
+  await page.setViewportSize({ width: 1600, height: 900 });
+  await shot("courtyard-building-desktop");
+
+  giveBuildSpeedups(player, 1);
+  await chooseServer();
+  await action("login-existing").click();
+  await progress.waitFor();
+  const progressAfterLogin = await readProgress();
+  assert(Math.abs(progressAfterLogin - (Date.now() - start) / (finish - start)) < 0.05,
+    "the reloaded progress must agree with the persisted queue interval");
+  await openSpeedupBag();
+  await speedUpCourtyardBuild("hall");
+  await level.filter({ hasText: "2 级" }).waitFor();
+  await detail.filter({ hasText: "可建军营、客栈" }).waitFor();
+  assert(!(await progress.isVisible()));
+  await shot("courtyard-complete-desktop");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await shot("courtyard-complete-portrait");
+  await action("toggle-city-directory").click();
+  await directory.locator('[data-slot-key="barracks"]').click();
+  assert(await action("confirm-upgrade").isEnabled(), "barracks must be available at hall level 2");
+  await panel.locator(".product-panel-close").click();
+  await action("toggle-city-directory").click();
+  await page.setViewportSize({ width: 1600, height: 900 });
+  step("government hall upgrade", { beforeLevel: 1, afterLevel: 2, progressAfterLogin });
+}
+
+async function speedUpCourtyardBuild(slot) {
+  await action(`open-courtyard-${slot}`).click();
+  const queue = page.locator('[data-center-panel="queue"]:visible');
+  await queue.locator(`#queue-build-row-${slot} [data-action="speedup-build"]:enabled`).click();
+  await queue.locator(`#queue-build-row-${slot}`).waitFor({ state: "detached" });
+  await queue.locator(".product-panel-close").click();
+}
+
+async function verifyCourtyardGrowth(player) {
+  const stage = page.locator("#layout-frame.city-courtyard");
+  await page.waitForFunction(() => {
+    const box = document.querySelector("#city-stage").getBoundingClientRect();
+    return Math.abs(box.width - 1600) < 2 && Math.abs(box.height - 900) < 2;
+  });
+  const hall = action("open-courtyard-hall");
+  const hallArt = hall.locator("img");
+  const bounds = await hallArt.boundingBox();
+  const barracks = action("open-courtyard-barracks");
+  const inn = action("open-courtyard-inn");
+  const academy = action("open-courtyard-academy");
+  const wall = action("open-courtyard-wall");
+  const panel = page.locator(".building-panel");
+  const closeBuilding = () => panel.locator(".product-panel-close").click();
+
+  await barracks.waitFor();
+  await inn.waitFor();
+  assert(!(await academy.isVisible()) && !(await wall.isVisible()));
+  assert.equal(await role("courtyard-barracks-level").innerText(), "可建造");
+
+  giveBuildSpeedups(player, 5);
+  await openSpeedupBag();
+  await barracks.click();
+  assert(!(await action("open-barracks-recruit").isVisible()));
+  await action("confirm-upgrade").click();
+  await role("build-preview").filter({ hasText: "升级进行中" }).waitFor();
+  await closeBuilding();
+  const barracksProgress = role("courtyard-barracks-progress");
+  await barracksProgress.waitFor();
+  assert.match(await role("courtyard-barracks-detail").innerText(), /建造中/);
+  assert(!(await barracks.locator("img").isVisible()), "queued work must not appear built");
+  await shot("courtyard-barracks-construction");
+  await speedUpCourtyardBuild("barracks");
+  await role("courtyard-barracks-level").filter({ hasText: /^1 级$/ }).waitFor();
+  await barracks.locator("img").evaluate(img => img.decode());
+  assert(!(await barracksProgress.isVisible()));
+  await barracks.click();
+  await action("open-barracks-recruit").click();
+  const military = page.locator('[data-center-panel="military"]:visible');
+  await military.locator('[data-field="recruit-count"]').waitFor();
+  await military.locator(".product-panel-close").click();
+
+  await hall.click();
+  await action("confirm-upgrade").click();
+  await role("build-preview").filter({ hasText: "升级进行中" }).waitFor();
+  await closeBuilding();
+  await speedUpCourtyardBuild("hall");
+  await role("courtyard-hall-level").filter({ hasText: /^3 级$/ }).waitFor();
+  await stage.waitFor();
+  const grownBounds = await hallArt.boundingBox();
+  assert(bounds && grownBounds && Math.abs(bounds.x - grownBounds.x) < 3 &&
+    Math.abs(bounds.y - grownBounds.y) < 3,
+  `hall upgrade should keep the same view: ${JSON.stringify({ bounds, grownBounds })}`);
+  await academy.waitFor();
+  await wall.waitFor();
+  for (const [key, entry] of [["inn", inn], ["academy", academy], ["wall", wall]]) {
+    await entry.click();
+    assert(await action("confirm-upgrade").isEnabled(), `${key} must become buildable at hall level 3`);
+    await action("confirm-upgrade").click();
+    await role("build-preview").filter({ hasText: "升级进行中" }).waitFor();
+    await closeBuilding();
+    await speedUpCourtyardBuild(key);
+    await role(`courtyard-${key}-level`).filter({ hasText: /^1 级$/ }).waitFor();
+    await entry.locator("img").evaluate(img => img.decode());
+    await entry.click();
+    await panel.waitFor({ state: "visible" });
+    if (key === "academy") await role("academy-technics").waitFor();
+    if (key === "wall") await role("wall-defenses").waitFor();
+    await closeBuilding();
+  }
+  assert.equal(await role("courtyard-hall-detail").innerText(), "可建招贤馆");
+  await shot("courtyard-growth-desktop");
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.waitForFunction(() => document.querySelector("#city-stage").getBoundingClientRect().height > 700);
+  for (const entry of [barracks, inn, academy, wall]) {
+    const box = await entry.boundingBox();
+    assert(box && box.x >= 0 && box.x + box.width <= 390 &&
+      box.y >= 56 && box.y + box.height < 790, "portrait building entry must fit above the navigation");
+  }
+  await shot("courtyard-growth-portrait");
+  await page.setViewportSize({ width: 1600, height: 900 });
+  step("courtyard buildings grow in the same scene", { hall: 3, completed: ["barracks", "inn", "academy", "wall"], portrait: true });
 }
 
 async function verifyOuterCity(player) {
@@ -340,7 +501,17 @@ try {
   const player = sql("SELECT p.player_id FROM player p JOIN account a USING(account_id) WHERE p.server_id=1 AND a.login_name=:'login'", { login });
   assert(player);
   step("registered, logged in and founded first city", { player, x, y });
-  if (process.env.OUTER_ONLY === "1") {
+  if (process.env.COURTYARD_ONLY === "1") {
+    await verifyCourtyardUpgrade(player);
+    await verifyCourtyardGrowth(player);
+    await action("toggle-city-scene").click();
+    const fields = page.getByRole("navigation", { name: "外城资源田" });
+    await fields.waitFor();
+    assert.equal(await fields.getByRole("button").count(), 4);
+    assert.equal(await role("outer-hall-limit").innerText(), "田地等级上限 3 级");
+    await action("toggle-city-scene").click();
+    await action("open-courtyard-hall").waitFor();
+  } else if (process.env.OUTER_ONLY === "1") {
     await verifyOuterCity(player);
   } else {
     await inspectFirstCityPanels();
