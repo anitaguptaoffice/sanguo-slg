@@ -278,7 +278,7 @@ import {
 } from "@/net/hudFormat";
 import { MainCityDomesticSlotStrip } from "@/ui/MainCityDomesticSlotStrip";
 import { MainCitySlotUpgradeOverlay } from "@/ui/MainCitySlotUpgradeOverlay";
-import { MainCityBuildingPanel, type CityOfficeRow, type MarketView, type ResearchJobView, type StorehouseView, type TechnicRow, type WallDefenseRow } from "@/ui/MainCityBuildingPanel";
+import { MainCityBuildingPanel, type CityOfficeRow, type MarketView, type ResearchJobView, type StorehouseView, type TechnicRow, type WallAction, type WallView } from "@/ui/MainCityBuildingPanel";
 import { MainCityCityOfficePanel, type CityCivicView } from "@/ui/MainCityCityOfficePanel";
 import {
   CITY_CHIEF_HALL_SLOT_KEY,
@@ -371,6 +371,7 @@ export class MainCityScene implements Scene {
   private domesticSlotStrip!: MainCityDomesticSlotStrip;
   private buildingPanel!: MainCityBuildingPanel;
   private technicOperation: object | null = null;
+  private wallOperation: object | null = null;
   private marketOperation: object | null = null;
   private storehouseOperation: object | null = null;
   private citySceneMode: CitySceneMode = "inner";
@@ -1093,7 +1094,7 @@ export class MainCityScene implements Scene {
       (slotKey) => void this.demolishBuilding(slotKey),
       (tid) => void this.startTechnicResearch(tid),
       (action, office, heroId) => void this.cityOfficeAction(action, office, heroId),
-      (action, defenseType, unitId) => void this.wallAction(action, defenseType, unitId),
+      (action, typeId, count) => void this.wallAction(action, typeId, count),
       (action, resourceType, amount, priceMilli, hours, offerId) =>
         void this.marketAction(action, resourceType, amount, priceMilli, hours, offerId),
       (unitCfgId, targetType, hold) => void this.saveTactic(unitCfgId, targetType, hold),
@@ -1121,8 +1122,15 @@ export class MainCityScene implements Scene {
     this.buildingPanel.onRefreshTechnics = () => void this.refreshTechnics();
     this.buildingPanel.onRefreshMarket = () => void this.refreshMarket();
     this.buildingPanel.onRefreshStorehouse = () => void this.refreshStorehouse();
+    this.buildingPanel.onRefreshWall = () => void this.refreshWallDefenses();
     this.buildingPanel.getRoot().addEventListener("click", (event) => {
-      if (!(event.target instanceof Element) || !event.target.closest('[data-action="open-barracks-recruit"]')) return;
+      const target = event.target;
+      if (!(target instanceof Element)) return;
+      if (target.closest('[data-action="open-wounded"]')) {
+        this.activateMainCitySlot("wall", "recovery");
+        return;
+      }
+      if (!target.closest('[data-action="open-barracks-recruit"]')) return;
       this.buildingPanel.close();
       this.openMilitaryPanel();
       this.syncMilitaryPanel();
@@ -1257,6 +1265,7 @@ export class MainCityScene implements Scene {
   }
 
   leave(): void {
+    this.wallOperation = null;
     this.technicOperation = null;
     this.marketOperation = this.storehouseOperation = null;
     this.sceneActive = false;
@@ -2281,14 +2290,14 @@ export class MainCityScene implements Scene {
     return top;
   }
 
-  private activateMainCitySlot(slotKey: string): void {
+  private activateMainCitySlot(slotKey: string, wallPane?: "recovery"): void {
     const key = slotKey.trim();
     if (!key) return;
     this.domesticSlotStrip?.setSelectedSlotKey(key);
     captureDomesticSlotScrollAnchor(this.domesticSlotStrip?.getStripRoot(), key);
     const building = buildingBySlot(this.session?.buildings, key);
     const now = Date.now();
-    if ((building?.upgrade_finish_at_ms ?? 0) > now) {
+    if (!wallPane && (building?.upgrade_finish_at_ms ?? 0) > now) {
       this.queuePanels.openAndHighlightBuildSlot(key);
       const label = SLOT_LABEL[key] ?? key;
       this.status = `队列：${label} 升级进行中`;
@@ -2302,6 +2311,7 @@ export class MainCityScene implements Scene {
       this.slotUpgradeOverlay?.getCourtyardTrigger(key);
     this.buildingPanel.selectSlot(key, {
       dismissTrigger: pressedSlot ?? this.buildingDismissTrigger(),
+      wallPane,
     });
     this.syncCityOfficePanelForSlot(key);
     this.queuePanels.pulseQueueRowForOverlaySlot(key);
@@ -2404,40 +2414,63 @@ export class MainCityScene implements Scene {
   }
 
   private async refreshWallDefenses(): Promise<void> {
-    const session = this.session;
-    if (!session?.cityId) return;
-    try {
-      const res = (await this.gateway.listWallDefenses(session.cityId)) as {
-        defenses?: WallDefenseRow[]; wall_area?: number; area_used?: number;
-      };
-      if (this.session !== session) return;
-      this.buildingPanel.setWallDefenses(res.defenses ?? [], res.wall_area ?? 0, res.area_used ?? 0);
-    } catch (error) {
-      this.status = formatPanelGatewayErrorFromUnknown("build", error);
-      this.renderHud();
-    }
+    await this.runWallOperation("正在读取城防与伤兵…", "读取失败，请刷新重试。", async (cityId, panel, current) => {
+      const view = await this.gateway.listWallDefenses(cityId) as WallView;
+      if (!current()) return "";
+      this.applyPlayerBalances(view.wallet, view.wallet?.gold);
+      panel.setWall(view);
+      return "";
+    });
   }
 
-  private async wallAction(action: string, defenseType: number, unitId: number): Promise<void> {
-    const session = this.session;
-    if (!session?.cityId) return;
-    try {
+  private async wallAction(action: WallAction, typeId: number, count: number): Promise<void> {
+    await this.runWallOperation("正在处理…", "操作结果待核对，请刷新。", async (cityId, panel, current) => {
       if (action === "build-defense") {
-        const res = (await this.gateway.buildWallDefense(session.cityId, defenseType)) as {
-          defenses?: WallDefenseRow[]; wall_area?: number; area_used?: number; wallet?: ResourceWallet;
-        };
-        if (res.wallet) session.wallet = mergeCityResourceWallet(session.wallet, res.wallet);
-        this.buildingPanel.setWallDefenses(res.defenses ?? [], res.wall_area ?? 0, res.area_used ?? 0);
-        this.status = "城防已建造";
-      } else if (action === "heal-wounded") {
-        const res = (await this.gateway.healWounded(session.cityId, unitId, 9999)) as { healed?: number };
-        await this.refreshState();
-        this.status = `伤兵已治疗 ${res.healed ?? 0} 人`;
+        const view = await this.gateway.buildWallDefense(cityId, typeId, count) as WallView;
+        if (!current()) return "";
+        this.applyPlayerBalances(view.wallet);
+        panel.applyWallBuild(view);
+        const name = view.defenses?.find(row => row.defense_type === typeId)?.name ?? "工事";
+        return `已建造 ${count} 座${name}`;
       }
-      this.renderHud();
+      const res = await this.gateway.healWounded(cityId, typeId, count) as {
+        healed?: number; ready?: number; wounded?: number; gold?: number; gold_spent?: number;
+      };
+      if (!current()) return "";
+      this.applyPlayerBalances(undefined, res.gold ?? 0);
+      panel.applyWallRecovery(typeId, res.ready ?? 0, res.wounded ?? 0, res.gold ?? 0);
+      void this.refreshState();
+      return `已治疗${unitLabel(typeId)} ${res.healed ?? 0} 人，支付 ${res.gold_spent ?? 0} 金`;
+    });
+  }
+
+  private async runWallOperation(
+    pending: string,
+    fallback: string,
+    command: (cityId: number, panel: MainCityBuildingPanel, current: () => boolean) => Promise<string>,
+  ): Promise<void> {
+    const session = this.session;
+    if (!session?.cityId || this.wallOperation) return;
+    const actor = captureActor(this.gateway, () => this.session);
+    const panel = this.buildingPanel;
+    const operation = {};
+    this.wallOperation = operation;
+    const current = () => actor() && this.wallOperation === operation && this.buildingPanel === panel;
+    panel.setWallFeedback(true, pending);
+    try {
+      const receipt = await command(session.cityId, panel, current);
+      if (current()) panel.setWallFeedback(false, receipt);
     } catch (error) {
-      this.status = formatPanelGatewayErrorFromUnknown("build", error);
-      this.renderHud();
+      if (!current()) return;
+      const detail = error instanceof Error ? error.message : "";
+      const message = detail === "wall area exhausted" ? "城防空间已变化，请刷新后重新选择数量。" :
+        detail === "insufficient resources" ? "库存不足，请刷新核对消耗。" :
+        detail === "insufficient gold" ? "黄金不足，请刷新核对余额。" :
+        detail === "no wounded to heal" ? "伤兵数量已变化，请刷新。" : fallback;
+      panel.setWall(null);
+      panel.setWallFeedback(false, message, true);
+    } finally {
+      if (this.wallOperation === operation) this.wallOperation = null;
     }
   }
 

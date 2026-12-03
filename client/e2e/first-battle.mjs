@@ -2,6 +2,7 @@
  * APP_URL, DATABASE_URL, and optional PSQL_PATH, CHROMIUM_PATH, SCREENSHOT_DIR.
  * Set COURTYARD_ONLY=1 to verify hall and building progress, unlocks and outer-city navigation.
  * Set CIVIC_ONLY=1 to verify the hall's civic controls after founding a city.
+ * Set WALL_ONLY=1 to verify defense construction and wounded troop recovery.
  * Set ACADEMY_ONLY=1 to verify the technology catalog and research queue.
  * Set MARKET_ONLY=1 to verify trading, delivery and warehouse protection.
  * Set OUTER_ONLY=1 to verify the resource plots and their construction progress.
@@ -617,6 +618,87 @@ async function verifyMarket(player, x, y) {
   step("market quotes, withdrawals, delivered trade and protected inventory verified", { paid: 2, received: 200, deliveryProgress: 50, protectedFood });
 }
 
+async function verifyWall(player) {
+  const panel = page.locator(".building-panel:visible");
+  const close = () => panel.locator(".product-panel-close").click();
+  const wall = action("open-courtyard-wall");
+  const tab = name => panel.locator(`[data-wall-tab="${name}"]`);
+  const receipt = message => role("wall-feedback").filter({ hasText: message }).waitFor();
+  const city = sql("SELECT city_id FROM player_city WHERE server_id=1 AND player_id=:'player'", { player });
+  await wall.click();
+  await role("wall-status").filter({ hasText: "占用 0 / 20" }).waitFor();
+  assert.equal(await tab("defenses").getAttribute("aria-pressed"), "true");
+  assert(await role("build-level").isHidden());
+  assert.equal(await role("wall-build-options").locator("button").count(), 5);
+  await role("wall-build-options").getByRole("button", { name: /箭塔/ }).click();
+  await field("wall-build-count").fill("5");
+  assert(await action("build-defense").isDisabled());
+  assert.match(await role("wall-build-problem").innerText(), /最多还可容纳 4 座/);
+  await field("wall-build-count").fill("2");
+  assert.equal(await role("wall-build-space").innerText(), "占用 10 · 建成后剩余 10");
+  assert.equal(await panel.locator('[data-wall-cost="iron"] dd').innerText(), "100");
+  assert.equal(await action("build-defense").innerText(), "建造 2 座箭塔");
+  await shot("wall-desktop");
+  const iron = () => Number(sql("SELECT iron FROM player_wallet WHERE server_id=1 AND player_id=:'player'", { player }));
+  const ironBefore = iron();
+  await action("build-defense").click();
+  await receipt("已建造 2 座箭塔");
+  const [used, capacity] = await role("wall-capacity").evaluate(el => [el.value, el.max]);
+  assert.deepEqual([used, capacity], [10, 20]);
+  assert.equal(sql("SELECT wall_tower FROM city_civic WHERE server_id=1 AND city_id=:'city'", { city }), "2");
+  const ironSpent = ironBefore - iron();
+  assert(ironSpent >= 99 && ironSpent <= 100);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.waitForFunction(() => document.querySelector("#city-stage").getBoundingClientRect().width <= 390);
+  const optionBounds = await role("wall-build-options").locator("button").evaluateAll(buttons => buttons.map(button => {
+    const { y, right } = button.getBoundingClientRect();
+    return { y, right };
+  }));
+  assert(optionBounds.every(option => option.y === optionBounds[0].y && option.right <= 390));
+  await shot("wall-mobile");
+  await tab("expand").click();
+  await action("confirm-upgrade").waitFor();
+  await tab("recovery").click();
+  await role("wounded-status").filter({ hasText: "当前没有伤兵" }).waitFor();
+  assert(await action("heal-wounded").isHidden());
+  await close();
+
+  sql(`UPDATE city_troop SET count=20,wounded=8 WHERE server_id=1 AND city_id=:'city' AND unit_cfg_id=1;
+       UPDATE city_troop SET count=5,wounded=2 WHERE server_id=1 AND city_id=:'city' AND unit_cfg_id=3;
+       UPDATE player_wallet SET gold=12 WHERE server_id=1 AND player_id=:'player';`, { city, player });
+  const directory = page.getByRole("navigation", { name: "内城建筑" });
+  if (!await directory.isVisible()) await action("toggle-city-directory").click();
+  await directory.locator('[data-slot-key="drill_ground"]').click();
+  await action("open-wounded").click();
+  await role("wounded-status").filter({ hasText: "伤兵 10 人" }).waitFor();
+  assert.equal(await tab("recovery").getAttribute("aria-pressed"), "true");
+  await role("wounded-options").getByRole("button", { name: /步兵/ }).click();
+  await field("wall-heal-count").fill("5");
+  assert.equal(await role("wall-heal-quote").innerText(), "3 金 / 人 · 应付 15 金");
+  assert.match(await role("wall-heal-problem").innerText(), /还差 3 金/);
+  assert(await action("heal-wounded").isDisabled());
+  await panel.locator('[data-wall-max="recovery"]').click();
+  assert.equal(await field("wall-heal-count").inputValue(), "4");
+  assert.equal(await action("heal-wounded").innerText(), "治疗 4 人");
+  await shot("wall-recovery-mobile");
+  await action("heal-wounded").click();
+  await receipt("已治疗步兵 4 人，支付 12 金");
+  assert.equal(await role("wall-heal-ready").innerText(), "可出战 24 人 · 伤兵 4 人");
+  assert.deepEqual(await role("wall-heal-meter").evaluate(el => [el.value, el.max]), [4, 28]);
+  assert.equal(await role("wounded-gold").innerText(), "黄金 0");
+  assert.equal(sql("SELECT count,wounded FROM city_troop WHERE server_id=1 AND city_id=:'city' AND unit_cfg_id=1", { city }), "24|4");
+  assert.equal(sql("SELECT gold FROM player_wallet WHERE server_id=1 AND player_id=:'player'", { player }), "0");
+  await shot("wall-healed-mobile");
+  await chooseServer();
+  await action("login-existing").click();
+  await wall.click();
+  await role("wall-status").filter({ hasText: "占用 10 / 20" }).waitFor();
+  await tab("recovery").click();
+  await role("wounded-status").filter({ hasText: "伤兵 6 人" }).waitFor();
+  assert.equal(await role("wall-heal-ready").innerText(), "可出战 24 人 · 伤兵 4 人");
+  step("wall batch, exact healing quote, ready troops and restored city state verified", { used, capacity, towers: 2, healed: 4, goldSpent: 12 });
+}
+
 async function verifyOuterCity(player) {
   const directory = page.getByRole("navigation", { name: "外城资源田" });
   const plot = slot => directory.locator('[data-slot-key="' + slot + '"]');
@@ -818,6 +900,10 @@ try {
     assert.equal(await role("outer-hall-limit").innerText(), "田地等级上限 3 级");
     await action("toggle-city-scene").click();
     await action("open-courtyard-hall").waitFor();
+  } else if (process.env.WALL_ONLY === "1") {
+    await verifyCourtyardUpgrade(player);
+    await verifyCourtyardGrowth(player);
+    await verifyWall(player);
   } else if (process.env.ACADEMY_ONLY === "1") {
     await verifyCourtyardUpgrade(player);
     await verifyCourtyardGrowth(player);
