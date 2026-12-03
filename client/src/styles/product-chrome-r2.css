@@ -1056,3 +1056,110 @@
   .march-force > img { display: none; }
   .march-force > label { grid-column: 1 / 3; }
 }
+
+#layout-frame [data-center-panel="battle-report"] .battle-report-back { display: none; }
+#layout-frame [data-center-panel="battle-report"][data-report-view="detail"] {
+  width: min(920px, calc(100% - 24px));
+  max-width: none;
+}
+#layout-frame [data-center-panel="battle-report"][data-report-view="detail"] .battle-report-layout {
+  display: grid;
+  grid-template-columns: minmax(190px, 248px) minmax(0, 1fr);
+  align-items: start;
+  gap: 14px;
+}
+.battle-report-main { min-width: 0; }
+.battle-result {
+  --outcome-ink: #f4ead5;
+  --outcome-accent: #ede0c0;
+  --outcome-bg: #3c4037;
+  overflow: hidden;
+  border: 1px solid var(--panel-rule);
+  border-radius: 8px;
+  background: var(--panel-white);
+}
+.battle-result[data-tone="win"] { --outcome-bg: #203f32; }
+.battle-result[data-tone="loss"] { --outcome-bg: #663931; }
+.battle-result-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 9px;
+  padding: 12px 14px;
+  color: var(--outcome-ink);
+  background: var(--outcome-bg);
+}
+.battle-result-header > div { min-width: 0; overflow-wrap: anywhere; }
+#layout-frame [data-center-panel="battle-report"] .battle-result-header h4 {
+  margin: 0;
+  color: var(--outcome-ink) !important;
+  font: 700 clamp(22px, 2.1vw, 27px)/1.25 var(--sg-serif);
+}
+#layout-frame [data-center-panel="battle-report"] .battle-result-header p { color: var(--outcome-accent) !important; font-size: 13px; margin: 4px 0 0; }
+#layout-frame [data-center-panel="battle-report"] [data-action="open-battlefield"] { flex: none; min-height: 44px; }
+.battle-result-armies { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; padding: 9px; }
+.battle-result-armies section {
+  min-width: 0;
+  padding: 8px;
+  border: 1px solid var(--panel-rule);
+  background: #e5e6d6;
+  border-radius: 6px;
+}
+.battle-result-armies section[data-side="defender"] { background: #efe2d4; }
+.battle-result h5 { margin: 0; color: var(--panel-ink); font: 700 14px/1.35 var(--sg-serif); overflow-wrap: anywhere; }
+.battle-result-armies p { margin: 4px 0 0; color: var(--panel-muted); font-size: 12px; }
+.battle-result-armies dl { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 3px 6px; margin: 7px 0; }
+.battle-result-armies dt { font-size: 11px; color: var(--panel-muted); }
+.battle-result-armies dd { margin: 0; font-weight: 750; font-size: clamp(16px, 1.5vw, 21px); overflow-wrap: anywhere; }
+.battle-result-armies [data-role="battle-losses"] { color: #8f392d; }
+.battle-result-armies progress {
+  width: 100%; height: 6px; border: 0; border-radius: 8px;
+  overflow: hidden; appearance: none; background: #cfc7b0;
+}
+.battle-result-armies progress::-webkit-progress-bar { background: #cfc7b0; }
+.battle-result-armies progress::-webkit-progress-value { background: #386553; }
+.battle-result-armies progress::-moz-progress-bar { background: #386553; }
+.battle-result-spoils { border-top: 1px solid var(--panel-rule); padding: 9px 11px; }
+.battle-result-spoils-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; }
+.battle-result-spoils-heading [data-role="battle-occupation"] {
+  font-size: 12px; font-weight: 700; border-radius: 4px; padding: 2px 6px;
+  background: #e9dec7; color: #654620;
+}
+.battle-result-spoils-heading [data-occupied="true"] { background: #d8e6d7; color: #285641; }
+.battle-result-spoils ul {
+  list-style: none; padding: 0; margin: 7px 0 0;
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(min(120px, 100%),1fr)); gap: 4px;
+}
+#layout-frame [data-center-panel="battle-report"] .battle-result-spoils li {
+  display: flex; justify-content: space-between; gap: 5px; padding: 3px 5px;
+  background: #e9e1ce !important; border-radius: 4px;
+}
+.battle-result-spoils li strong { flex: none; color: #285641; white-space: nowrap; }
+.battle-result-spoils [data-role="battle-return-status"] {
+  font-size: 12px; font-weight: 650; color: #5f481f; margin: 7px 0 0;
+  background: #e9dec4; border-radius: 4px; padding: 5px 7px;
+}
+.battle-result-spoils [data-role="battle-return-status"][data-state="returned"] { color: #285641; background: #dce8da; }
+.battle-result-details {
+  padding: 8px 10px; margin: 8px 0 0; border: 1px solid var(--panel-rule); border-radius: 6px;
+}
+.battle-result-details > summary { cursor: pointer; font-weight: 700; color: var(--panel-accent); }
+#layout-frame [data-center-panel="battle-report"] .battle-result-details pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+@media (max-width: 740px) {
+  #layout-frame.main-city-frame.layout-narrow [data-center-panel="battle-report"][data-report-view] {
+    top: calc(var(--sg-city-hud-height) + 7px) !important;
+    left: 7px !important;
+    right: 7px !important;
+    bottom: auto !important;
+    width: auto !important;
+    max-width: none !important;
+    max-height: calc(100% - var(--sg-city-hud-height) - var(--sg-city-nav-height) - 14px) !important;
+    transform: none !important;
+  }
+  #layout-frame [data-center-panel="battle-report"][data-report-view="detail"] .battle-report-layout { display: block; }
+  #layout-frame [data-center-panel="battle-report"][data-report-view="detail"]
+    :is(.battle-report-list,.battle-report-filters,[data-role="report-outcome-summary"],[data-role="load-more"],[data-role="retry-list"],[data-role="report-list-status"]) { display: none !important; }
+  #layout-frame [data-center-panel="battle-report"][data-report-view="detail"] .battle-report-back { display: inline-flex; }
+  .battle-report-back { white-space: nowrap; }
+  .battle-result-header { padding: 10px; }
+}

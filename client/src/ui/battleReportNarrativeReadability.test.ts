@@ -33,7 +33,7 @@ it.each(["on", "off", "missing-image", "missing-metadata"])("keeps report labels
       expect(s.backgroundColor).toBe(mode === "on" ? "rgba(0, 0, 0, 0)" : "rgb(26, 20, 16)");
       expect(parseFloat(s.fontSize)).toBeGreaterThanOrEqual(14);
     }
-    const pre = root.querySelector<HTMLElement>(".report-detail > pre")!, text = pre.textContent;
+    const pre = root.querySelector<HTMLElement>(".battle-result-details > pre")!, text = pre.textContent;
     const s = getComputedStyle(pre);
     expect(s.color).toBe("rgb(232, 220, 200)"); expect(s.backgroundColor).toBe("rgb(26, 20, 16)");
     expect(s.fontSize).toBe("14px"); expect(s.whiteSpace).toBe("pre-wrap");
@@ -45,7 +45,7 @@ it.each(["on", "off", "missing-image", "missing-metadata"])("keeps report labels
     root.querySelector<HTMLButtonElement>('[data-action="jump-round"][data-round="8"]')!.click();
     expect(getComputedStyle(root.querySelector('.battle-report-round-row-highlight td')!).backgroundColor).toBe("rgb(61, 74, 40)");
     panel.toggle(); await panel.openPanelWithDeepLink(1);
-    expect(root.querySelector(".report-detail > pre")?.textContent).toBe(text);
+    expect(root.querySelector(".battle-result-details > pre")?.textContent).toBe(text);
     expect(root.querySelectorAll(".battle-report-rounds-table tbody tr")).toHaveLength(8);
   } finally { panel.detach(); }
 });

@@ -110,10 +110,10 @@ func (t *MarchTransition) Commit(ctx context.Context, tx pgx.Tx, in ArrivalCommi
 		return out, err
 	}
 	table := func(name string) string { return pgx.Identifier{t.profile.SchemaName, name}.Sanitize() }
-	var current int16
+	var current, purpose int16
 	var arriveAt pgtype.Timestamptz
-	err = tx.QueryRow(ctx, `SELECT status,arrive_at FROM `+table("march_order")+` WHERE server_id=$1 AND march_id=$2 AND army_id=$3 FOR UPDATE`,
-		in.ServerID, in.MarchID, in.ArmyID).Scan(&current, &arriveAt)
+	err = tx.QueryRow(ctx, `SELECT status,arrive_at,purpose FROM `+table("march_order")+` WHERE server_id=$1 AND march_id=$2 AND army_id=$3 FOR UPDATE`,
+		in.ServerID, in.MarchID, in.ArmyID).Scan(&current, &arriveAt, &purpose)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return out, ErrArrivalMissing
 	}
@@ -227,6 +227,7 @@ func (t *MarchTransition) Commit(ctx context.Context, tx pgx.Tx, in ArrivalCommi
 	if in.Report != nil {
 		p := *in.Report
 		p.ReportID = reportID
+		p.Report.MarchID, p.Report.MarchPurpose = in.MarchID, purpose
 		p.Report.OccupyResult = occupyResult
 		rec, err := t.reports.SaveTx(ctx, tx, t.profile.SchemaName, p)
 		if err != nil {
